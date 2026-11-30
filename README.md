@@ -1,232 +1,292 @@
-# EmberChat -  Real Time Chat_Application With Expirey Time
+# EmberChat
 
-A full-stack web application built as a learning project for backend architecture, authentication, authorization, database design, and modern frontend development.
+A full-stack real-time chat application built to practice backend architecture, system design, authentication, authorization, database modeling, and modern frontend development.
 
-The project combines a FastAPI backend with a React + Vite frontend, using PostgreSQL for production-ready data management and SQLAlchemy for ORM-based database access.
+**Live demo:** https://project-chat-app-alpha.vercel.app
 
 ## Overview
 
-This project demonstrates:
+EmberChat uses a FastAPI backend and a React/Vite frontend. The backend provides REST APIs and WebSocket endpoints for authentication, users, permissions, groups, conversations, messages, and real-time chat. PostgreSQL is used in production, with SQLAlchemy/Alembic handling database access and migrations.
 
-- FastAPI backend APIs with async database operations
+## Features
+
+### Authentication and authorization
+
+- User registration and login
 - JWT-based authentication
-- Role and permission-based authorization
-- User, group, and permission management
-- Real-time messaging and chat features
-- PostgreSQL-ready architecture
-- React frontend for user interaction
+- Password hashing with Argon2
+- Role and permission-based access control
+- Active and superuser status checks
+- Group and permission management
 
-It is designed as a practical learning path for system design, backend services, user management, and scalable application patterns.
+### Real-time messaging
+
+- WebSocket chat connections
+- Multiple conversation and chat room support
+- Message sending and retrieval
+- Temporary message expiration support
+- Message-level and room-level visibility controls
+- Real-time connection and participant management
+
+### Database and backend architecture
+
+- FastAPI with asynchronous request handling
+- SQLAlchemy async models and queries
+- PostgreSQL/asyncpg database support
+- SQLite support for local development
+- Alembic schema migrations
+- Pydantic request and response validation
+- Redis integration for caching and chat-related state
+- REST route modules for authentication, users, groups, permissions, and chat
+
+### Frontend
+
+- React 19
+- Vite 8
+- React Router
+- Axios API integration
+- Tailwind CSS 4
+- Radix UI and Lucide components
+- Sonner notifications
+- WebSocket hooks and chat context
 
 ## Tech Stack
 
 ### Backend
-- Python
+
+- Python 3.10+
 - FastAPI
-- SQLAlchemy
+- SQLAlchemy async
+- Asyncpg
+- PostgreSQL
+- SQLite
+- Redis
 - Alembic
-- PostgreSQL / AsyncPG
-- JWT / OAuth-style auth patterns
 - Pydantic
-- Passlib + Argon2
+- Python-JOSE
+- Passlib and Argon2
+- Uvicorn
+- UV
 
 ### Frontend
+
+- JavaScript
 - React
 - Vite
-- JavaScript
 - Tailwind CSS
-- Axios
 - React Router
+- Axios
+- Radix UI
+- Lucide React
+- Sonner
+
+### Deployment
+
+- Vercel for frontend and serverless API deployment
+- PostgreSQL-compatible production database
 
 ## Project Structure
 
 ```text
-project/
+EmberChat/
 ├── api/
-│   └── index.py
+│   └── index.py             # Vercel API entry point
 ├── backend/
-│   ├── alembic/
 │   ├── app/
-│   ├── .python-version
-│   ├── alembic.ini
-│   ├── pyproject.toml
-│   └── uv.lock
+│   │   ├── auth/            # Authentication dependencies and utilities
+│   │   ├── routers/         # API route modules
+│   │   ├── services/        # Backend service logic
+│   │   ├── cache.py         # Cache and Redis helpers
+│   │   ├── chat_manager.py  # WebSocket connection management
+│   │   ├── main.py          # FastAPI application
+│   │   ├── models.py        # SQLAlchemy models
+│   │   ├── schemas.py       # Pydantic schemas
+│   │   └── database.py      # Database configuration
+│   ├── alembic/             # Database migrations
+│   ├── pyproject.toml       # Backend dependencies and metadata
+│   └── uv.lock              # Locked Python dependencies
 ├── frontend/
 │   ├── src/
-│   ├── public/
+│   │   ├── api/             # API client modules
+│   │   ├── components/      # Reusable UI components
+│   │   ├── context/         # React application context
+│   │   ├── hooks/           # Reusable React hooks
+│   │   ├── pages/           # Application pages
+│   │   └── styles/          # Additional styles
 │   ├── package.json
-│   ├── vite.config.js
-│   └── index.html
-├── .gitignore
-├── learning.md
-├── README.md
-├── requirements.txt
-├── vercel.json
-└── .env.example (if added later)
+│   └── vite.config.js
+├── requirements.txt         # Root Python dependencies
+└── vercel.json              # Vercel build and routing configuration
 ```
 
-## Core Features
+## Prerequisites
 
-### Authentication and Authorization
-- User registration and login
-- JWT authentication flow
-- Role-based and permission-based access control
-- Group and permission management for users
-- Active/superuser status handling
+- Python 3.10 or newer
+- Node.js 18 or newer
+- npm
+- PostgreSQL, or SQLite for a local setup
+- Redis if Redis-backed features are enabled
+- Optional: UV for Python environment and dependency management
 
-### Messaging and Chat
-- Conversation management
-- Message sending and retrieval
-- Expiring message support
-- Messaging routes and chat-related backend APIs
-
-### Database and ORM
-- SQLAlchemy models for users, groups, permissions, regions, conversations, and messages
-- Alembic migrations for schema changes
-- PostgreSQL integration with async database access
-- Database configuration via environment variables
-
-## Application Flow
-
-```text
-Frontend (React)
-   -> API requests to FastAPI
-   -> SQLAlchemy models
-   -> PostgreSQL database
-   -> Auth and permission checks
-```
-
-## Getting Started
-
-### Prerequisites
-
-Before running this project, make sure you have installed:
-
-- Python 3.11+
-- Node.js 18+
-- npm or yarn
-- PostgreSQL
-- Optional: Docker for local database setup
-
-### 1. Clone the Repository
+## Clone the Repository
 
 ```bash
-git clone https://github.com/DevBhargav07/project.git
-cd project
+git clone https://github.com/DevBhargav07/EmberChat.git
+cd EmberChat
 ```
 
-### 2. Backend Setup
-
-Go to the backend directory:
+## Backend Setup
 
 ```bash
 cd backend
-```
-
-Create a `.env` file in the backend folder with the required variables:
-
-```env
-DATABASE_URL=postgresql+asyncpg://username:password@localhost:5432/project_db
-SECRET_KEY=your_secret_key_here
-CORS_ORIGINS=http://localhost:5173
-```
-
-Install dependencies:
-
-```bash
-pip install -r ../requirements.txt
-```
-
-Or with uv:
-
-```bash
+cp ../.env.example .env
 uv sync
+uv run uvicorn app.main:app --reload --port 8000
 ```
 
-Run the backend server:
+The `.env.example` file is not currently present in the repository. Create a `.env` file inside `backend/` manually using the variables below.
 
-```bash
-uvicorn app.main:app --reload
-```
-
-The API will be available at:
+The backend API is available at:
 
 ```text
 http://localhost:8000
 ```
 
-### 3. Frontend Setup
+Interactive API documentation is available at:
 
-Open a new terminal and move to the frontend folder:
+```text
+http://localhost:8000/docs
+```
+
+### Environment Variables
+
+Configure the backend with a `.env` file. Typical settings include:
+
+```env
+DATABASE_URL=postgresql+asyncpg://username:password@localhost:5432/emberchat
+SECRET_KEY=replace-with-a-long-random-secret
+CORS_ORIGINS=http://localhost:5173
+REDIS_URL=redis://localhost:6379/0
+```
+
+Check `backend/app/config.py` and `backend/app/database.py` to confirm the exact variable names used in the current implementation.
+
+### Run with pip
+
+```bash
+cd backend
+python -m venv .venv
+
+# macOS/Linux
+source .venv/bin/activate
+
+# Windows
+.venv\Scripts\activate
+
+pip install -r ../requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+### Database Migrations
+
+From the `backend` directory:
+
+```bash
+alembic revision --autogenerate -m "describe the change"
+alembic upgrade head
+```
+
+## Frontend Setup
+
+Open a separate terminal:
 
 ```bash
 cd frontend
-```
-
-Install dependencies:
-
-```bash
 npm install
-```
-
-Run the React app:
-
-```bash
 npm run dev
 ```
 
-The frontend will run at:
+The frontend is available at:
 
 ```text
 http://localhost:5173
 ```
 
-## Database Configuration
-
-This project is designed to use PostgreSQL instead of SQLite in production. The database connection is configured through environment variables and the `DATABASE_URL` setting.
-
-The project also includes Alembic migrations for database version control.
-
-### Common migration commands
+### Frontend Scripts
 
 ```bash
-cd backend
-alembic revision --autogenerate -m "add new table"
-alembic upgrade head
-alembic downgrade -1
+npm run dev      # Start the Vite development server
+npm run build    # Build for production
+npm run preview  # Preview the production build
+npm run lint     # Run Oxlint
 ```
 
-## Authentication Notes
+## Vercel Deployment
 
-The backend uses password hashing and token-based validation patterns for secure user access. Permissions and groups are stored in the database and checked through authorization logic in the application.
+The repository includes `vercel.json` for a combined deployment:
+
+- Builds the React application from `frontend/`
+- Outputs the build to `frontend/dist`
+- Routes `/api/*` requests to `api/index.py`
+- Rewrites non-API routes to `frontend/dist/index.html`
+
+The production environment must provide the backend database and secret configuration variables used by `backend/app/config.py`.
+
+For a Vercel deployment, also ensure the production database and Redis services allow connections from Vercel.
+
+## API and WebSocket Flow
+
+```text
+React frontend
+     ↓ REST or WebSocket request
+FastAPI application
+     ↓
+Authentication and authorization dependencies
+     ↓
+Business services and chat manager
+     ↓
+SQLAlchemy async models
+     ↓
+PostgreSQL or SQLite
+```
+
+The backend exposes interactive REST documentation through FastAPI's Swagger UI. WebSocket routes should be used through the frontend hooks and chat context rather than as standalone REST requests.
 
 ## Development Notes
 
-This repository is used as a hands-on learning project for:
+This repository is a learning project for exploring:
 
-- System design and scalable architecture
-- API design with FastAPI
-- Security and authorization
-- SQLAlchemy and PostgreSQL migration workflows
-- Frontend-backend integration
-- Real-world app patterns using modern tools
+- Async Python APIs
+- JWT authentication
+- Role-based and permission-based authorization
+- SQLAlchemy and Alembic
+- PostgreSQL data modeling
+- Redis-backed application state
+- WebSocket connection management
+- React state and routing
+- Full-stack deployment
 
-## Future Improvements
+## Learning Documentation
 
-Possible improvements for this project include:
+Additional implementation notes are available in:
 
-- Better API documentation and Swagger customization
-- Advanced pagination and filtering
-- Real-time notification support
-- Admin dashboards and reporting
-- Improved deployment and CI/CD setup
-- Testing with pytest
-- Docker Compose for local development
+- `learning.md`
+- `frontend/README.md`
 
-## License
+## Known Improvements
 
-This project is for learning and experimentation purposes.
+Possible future improvements include:
+
+- Automated API and frontend test suites
+- Docker Compose for local services
+- CI/CD workflows
+- Improved WebSocket reconnection handling
+- Message read receipts and notifications
+- Pagination and filtering refinements
+- API rate limiting
+- Production logging and metrics
+- Expanded deployment documentation
 
 ## Author
 
-Developed by DevBhargav07.
+Developed by [DevBhargav07](https://github.com/DevBhargav07).
