@@ -3,8 +3,11 @@ import axios from "axios";
 // 👉 CHANGE THIS to your FastAPI backend's base URL
 export const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
+// The ONE axios instance for the whole app. Use this everywhere; don't create
+// a second client with its own token handling (it will drift).
 const api = axios.create({
   baseURL: BASE_URL,
+  timeout: 15000,
   headers: {
     "Content-Type": "application/json",
   },
@@ -19,73 +22,29 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// ---- Auto-refresh the access token if it has expired (401) ----
-// OPTIONAL. Most simple FastAPI setups just issue ONE access token
-// with a longer expiry and don't bother with a separate refresh
-// endpoint. If that's you, ignore/delete this block entirely —
-// login/register still work fine without it.
-//
-// If you DO have a refresh endpoint (e.g. POST /auth/refresh that
-// takes a refresh_token and returns a new access_token), this will
-// use it automatically whenever a request comes back 401.
-let isRefreshing = false;
-let pendingQueue = [];
-
-const processQueue = (error, token = null) => {
-  pendingQueue.forEach((p) => {
-    if (error) p.reject(error);
-    else p.resolve(token);
-  });
-  pendingQueue = [];
-};
+// ---- Expired / invalid token -> clear the session and go to the login page ----
+// This backend issues a single access token and has no /auth/refresh endpoint,
+// so there is nothing to refresh: on 401 we just drop the stale session.
+let redirecting = false;
 
 api.interceptors.response.use(
   (response) => response,
-  async (error) => {
-    const originalRequest = error.config;
+  (error) => {
+    const status = error.response?.status;
+    const url = error.config?.url || "";
+    const isAuthCall = url.includes("/auth/login") || url.includes("/auth/register");
 
-    if (
-      error.response &&
-      error.response.status === 401 &&
-      !originalRequest._retry &&
-      localStorage.getItem("refresh_token")
-    ) {
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          pendingQueue.push({ resolve, reject });
-        })
-          .then((token) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`;
-            return api(originalRequest);
-          })
-          .catch((err) => Promise.reject(err));
+    if (status === 401 && !isAuthCall && !redirecting) {
+      redirecting = true;
+      ["access_token", "refresh_token", "username", "user_id", "permissions", "groups", "is_superuser"].forEach(
+        (key) => localStorage.removeItem(key)
+      );
+      if (!window.location.pathname.startsWith("/login")) {
+        window.location.assign("/login");
       }
-
-      originalRequest._retry = true;
-      isRefreshing = true;
-
-      try {
-        const refresh_token = localStorage.getItem("refresh_token");
-        // 👉 Adjust this path/body to match your FastAPI refresh route
-        const { data } = await axios.post(`${BASE_URL}/auth/refresh`, {
-          refresh_token,
-        });
-
-        localStorage.setItem("access_token", data.access_token);
-        api.defaults.headers.Authorization = `Bearer ${data.access_token}`;
-        processQueue(null, data.access_token);
-
-        originalRequest.headers.Authorization = `Bearer ${data.access_token}`;
-        return api(originalRequest);
-      } catch (refreshError) {
-        processQueue(refreshError, null);
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
-        window.location.href = "/";
-        return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
-      }
+      setTimeout(() => {
+        redirecting = false;
+      }, 1000);
     }
 
     return Promise.reject(error);

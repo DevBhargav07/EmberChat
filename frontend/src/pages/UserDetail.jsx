@@ -15,7 +15,7 @@ import { useAuth } from "../context/AuthContext";
 export default function UserDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { userId: myUserId, hasPermission, groups: myGroups } = useAuth();
+  const { userId: myUserId, hasPermission, isSuperuser } = useAuth();
 
   const [user, setUser] = useState(null);
   const [allGroups, setAllGroups] = useState([]);
@@ -30,8 +30,8 @@ export default function UserDetail() {
   const [savingActive, setSavingActive] = useState(false);
   const [savingSuperuser, setSavingSuperuser] = useState(false);
 
-  const isSuperuser = localStorage.getItem("is_superuser") === "true";
-
+  // Read the flag from AuthContext (single source of truth after login and
+  // after refreshPermissions), not straight out of localStorage.
   const canManageGroups = hasPermission("change_users");
   const canEditBasic = hasPermission("change_users");
   const isOwnPage = String(myUserId) === String(id);

@@ -130,6 +130,16 @@ async def ensure_crud_permissions(session: AsyncSession):
                 session.add(perm)
                 created_count += 1
 
+    # Permissions the code checks explicitly but that are not CRUD on a model.
+    # Without this row, start_chat could never be granted to a normal account.
+    for codename, model_name, name in (
+        ("start_chat", "chat", "Can start new conversations"),
+    ):
+        exists_stmt = select(Permission).where(Permission.codename == codename)
+        if not await session.scalar(exists_stmt):
+            session.add(Permission(model_name=model_name, codename=codename, name=name))
+            created_count += 1
+
     await session.commit()  # commit once, outside the loop
     # print(f"CRUD permissions ensured for {len(models)} models — {created_count} new permissions created.")
 
@@ -194,7 +204,7 @@ async def ensure_default_groups(session: AsyncSession):
     # print("[Groups] Permissions assigned to default groups.")
 
     first_superuser = await session.scalar(
-        select(User).where(User.is_superuser == True).order_by(User.id.asc())
+        select(User).where(User.is_superuser.is_(True)).order_by(User.id.asc())
     )
     if first_superuser:
         in_admin = await session.scalar(

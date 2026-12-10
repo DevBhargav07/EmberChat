@@ -1,9 +1,8 @@
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from typing_extensions import Annotated
-from jose import JWTError, jwt
-from fastapi import Depends, HTTPException, status
+import jwt
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
@@ -12,8 +11,9 @@ from sqlalchemy.orm import selectinload
 from fastapi import APIRouter
 from app.schemas import UserOut, UserCreate, LoginResponse
 
-from app.database import get_async_session, AsyncSessionLocal
-from app.models import User, Group, Permission
+from app.database import get_async_session
+from app.models import User, Group
+from app.rate_limit import client_ip, login_limiter, register_limiter
 
 # load settings
 from app.config import settings
@@ -22,7 +22,17 @@ SECRET_KEY = settings.secret_key  # Replace with your actual secret key
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 2 # 2 HOURS
 
+# A WebSocket ticket is a very short-lived JWT used exactly once, so the real
+# access token never has to travel in a URL (and therefore never lands in
+# proxy/browser-server access logs).
+WS_TICKET_EXPIRE_SECONDS = 30
+WS_TICKET_SCOPE = "ws"
+
 session_dependency = Annotated[AsyncSession, Depends(get_async_session)]
+
+# Verified even when the email does not exist, so "unknown user" and "wrong
+# password" take the same time and cannot be told apart by a stopwatch.
+_DUMMY_PASSWORD_HASH = User.hash_password("timing-equaliser-not-a-real-password")
 
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
@@ -35,37 +45,32 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
         expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES) # it says give only 15
 
     to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def create_ws_ticket(user_id: int) -> str:
+    """Short-lived, single-purpose token for the chat WebSocket."""
+    return jwt.encode(
+        {
+            "sub": str(user_id),
+            "scope": WS_TICKET_SCOPE,
+            "exp": datetime.now(timezone.utc) + timedelta(seconds=WS_TICKET_EXPIRE_SECONDS),
+        },
+        SECRET_KEY,
+        algorithm=ALGORITHM,
+    )
+
 
 def decode_access_token(token: str) -> dict:
     try:
         return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-    except JWTError:
+    except jwt.InvalidTokenError:
         raise ValueError("Invalid or expired token")
 
-async def get_current_user(
-        token: Annotated[str, Depends(oauth2_scheme)]
-) -> User:
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithm=ALGORITHM)
-        user_id: Optional[str] = payload.get("sub")
-        if user_id is None:
-            raise credentials_exception
-    except JWTError:
-        raise credentials_exception
 
-    async with AsyncSessionLocal() as session:
-        stmt = select(User).where(User.id==int(user_id))
-        result = await session.scalar(stmt)
-        if result is None:
-            raise credentials_exception
-        return result
+# NOTE: the only get_current_user lives in app/auth/dependencies.py. It used to
+# be duplicated here with its own session, which made it easy to import the
+# wrong one.
 
 
 router = APIRouter(
@@ -75,7 +80,15 @@ router = APIRouter(
 
 
 @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
-async def create_user(user_create: UserCreate, session: session_dependency):
+async def create_user(user_create: UserCreate, request: Request, session: session_dependency):
+    retry_after = register_limiter.hit(f"register:{client_ip(request)}")
+    if retry_after:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many sign-up attempts. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     # checking email exists
     user_details = select(User).where(User.email == user_create.email)
     if await session.scalar(user_details):
@@ -117,12 +130,22 @@ async def create_user(user_create: UserCreate, session: session_dependency):
 @router.post("/login", response_model=LoginResponse)
 async def login_user(
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+    request: Request,
     session: session_dependency
 ):
     """ 
     Login with email and password
     Retures a JWT token to use in the Authorization header.
     """
+    limit_key = f"login:{client_ip(request)}:{form_data.username.lower()}"
+    retry_after = login_limiter.hit(limit_key)
+    if retry_after:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     # user_details = select(User).where(User.email == form_data.username) # here username is email
     user_details = (
         select(User)
@@ -130,7 +153,11 @@ async def login_user(
         .where(User.email == form_data.username)  # here username is email
     )
     user = await session.scalar(user_details)
-    if not user or not user.verify_password(form_data.password):
+    # Always run the password hash, with a dummy hash for unknown emails.
+    password_ok = (user or User(password=_DUMMY_PASSWORD_HASH)).verify_password(
+        form_data.password
+    )
+    if not user or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, 
             detail="Invalid email or password",
@@ -139,6 +166,8 @@ async def login_user(
     
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is inactive")
+
+    login_limiter.reset(limit_key)  # successful password = start with a clean slate
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     groups = [g.name for g in user.groups]
     permissions = sorted({perm.codename for g in user.groups for perm in g.permissions})

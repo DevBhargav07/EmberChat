@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 # The ONE place that decides how long messages live. Changing this value
 # (or making it per-conversation later) is all it takes.
-MESSAGE_TTL = timedelta(days=7)
+MESSAGE_TTL = timedelta(hours=24)
 
 
 class ConnectionManager:
@@ -39,7 +39,7 @@ class ConnectionManager:
             try:
                 await websocket.send_json(payload)
             except Exception:
-                self.disconnect(user_id)
+                self.disconnect(user_id, websocket)
 
 manager = ConnectionManager()
 

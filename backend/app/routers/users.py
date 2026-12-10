@@ -10,7 +10,7 @@ from app.schemas import (
     UserOut, ProfileResponse, GroupOut, UpdateUserGroups, UserDetailOut, PermissionOut, CreatePermission,
     GroupDetailOut, CreateGroup, UpdateUserBasic, UpdateActiveStatus, UpdateSuperuserStatus
 )
-from app.auth.permissions import IsActive, IsAuthenticated, IsSuperuser, require_permissions, require_permission_
+from app.auth.permissions import IsAuthenticated, IsSuperuser, require_permission_
 
 router = APIRouter(
     prefix="/users",
@@ -29,12 +29,18 @@ async def get_my_profile(
 ):
     stmt = (
         select(User)
-        .options(selectinload(User.groups).selectinload(Group.permissions))
+        .options(
+            selectinload(User.groups).selectinload(Group.permissions),
+            selectinload(User.permissions),  # direct grants, not only group ones
+        )
         .where(User.id == current_user.id)
     )
     user = await session.scalar(stmt)
     groups = [g.name for g in user.groups]
-    permissions = sorted({p.codename for g in user.groups for p in g.permissions})
+    permissions = sorted(
+        {p.codename for g in user.groups for p in g.permissions}
+        | {p.codename for p in user.permissions}
+    )
 
     return {
         "id": user.id,
@@ -47,8 +53,13 @@ async def get_my_profile(
     }
 
 @router.get("/", response_model=List[UserOut])
-async def get_users(session: session_dependency, _: User = Depends(IsAuthenticated())):
-    result = await session.scalars(select(User).offset(0).limit(100))
+async def get_users(
+    session: session_dependency,
+    # The page is already gated on view_users in the UI; enforce it here too so
+    # any authenticated account cannot enumerate every user's email address.
+    _: User = Depends(require_permission_("view_users")),
+):
+    result = await session.scalars(select(User).order_by(User.id).limit(100))
     return result.all()
 
 #-------------------------- Groups ------------------------------------------------

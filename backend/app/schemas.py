@@ -5,7 +5,7 @@ from datetime import datetime
 class UserCreate(BaseModel):
     email: EmailStr
     username: str = Field(min_length=5, max_length=150)
-    password: str = Field(min_length=6)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class UserOut(BaseModel):
@@ -15,7 +15,6 @@ class UserOut(BaseModel):
     created_at: datetime
     is_superuser: bool
 
-    password: str = Field(exclude=True)
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -33,6 +32,7 @@ class LoginResponse(BaseModel):
     is_superuser: bool
 
 class ProfileResponse(BaseModel):
+    id: int
     email: EmailStr
     username: str
     created_at: datetime
@@ -77,7 +77,7 @@ class GroupDetailOut(BaseModel):
 
 class CreateGroup(BaseModel):
     name: str
-    permission_ids: List[int] = []
+    permission_ids: List[int] = Field(default_factory=list)
 
 #-------------------- Permissions ------------------------
 class PermissionOut(BaseModel):
@@ -103,7 +103,7 @@ class RegionOut(BaseModel):
 
 class VisibilityUpdate(BaseModel):
     visibility: str
-    region_ids: List[int] = []
+    region_ids: List[int] = Field(default_factory=list)
 
 class MyVisibilityOut(BaseModel):
     visibility: str
@@ -137,8 +137,10 @@ class ConversationOut(BaseModel):
     id: int
     type: str
     other_user: ChatUserOut
-    last_messasge: Optional[MessageOut] = None
+    last_message: Optional[MessageOut] = None
     unread_count: int = 0
+    # Lets the UI render the double-tick "read" receipt without another call.
+    other_last_read_at: Optional[datetime] = None
 
 class OpenDirectRequest(BaseModel):
     user_id: int

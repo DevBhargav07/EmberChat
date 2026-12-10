@@ -23,8 +23,11 @@ async def health_check():
     return {"response": "ok"}
 
 @router.get("/regions", response_model=List[RegionOut])
-async def list_regions(session: session_dependency):
-    result = await session.scalars(select(Region))
+async def list_regions(
+    session: session_dependency,
+    _: User = Depends(IsAuthenticated()),
+):
+    result = await session.scalars(select(Region).order_by(Region.name))
     return result.all()
 
 

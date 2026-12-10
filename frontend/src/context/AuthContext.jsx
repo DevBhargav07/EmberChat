@@ -60,16 +60,22 @@ export function AuthProvider({ children }) {
     setIsSuperuser(!!is_superuser);
   }
 
-  // Called on logout, or when a refresh attempt fails
+  // Called on logout, or when the token expires
   const logout = () => {
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("refresh_token");
-    localStorage.removeItem("username");
-    localStorage.removeItem("permissions");
-    localStorage.removeItem("groups");
-    localStorage.removeItem("is_superuser");
+    // Clear EVERY key the app writes, including user_id (it used to survive
+    // logout, so the next person on the device inherited the previous id).
+    [
+      "access_token",
+      "refresh_token",
+      "username",
+      "user_id",
+      "permissions",
+      "groups",
+      "is_superuser",
+    ].forEach((key) => localStorage.removeItem(key));
     setAccessToken(null);
     setUsername("");
+    setUserId(null);
     setPermissions([]);
     setGroups([]);
     setIsSuperuser(false);
@@ -91,6 +97,13 @@ export function AuthProvider({ children }) {
       localStorage.setItem("permissions", JSON.stringify(perms));
       localStorage.setItem("groups", JSON.stringify(grps));
       localStorage.setItem("is_superuser", String(superuser));
+      // /users/me returns `id` (not `user_id`); using the wrong key meant the
+      // stored user id never refreshed (and Chat could not identify "my"
+      // messages after a permissions refresh).
+      if (response.data.id != null) {
+        localStorage.setItem("user_id", String(response.data.id));
+        setUserId(String(response.data.id));
+      }
       setPermissions(perms);
       setGroups(grps);
       setIsSuperuser(superuser);
@@ -109,8 +122,10 @@ export function AuthProvider({ children }) {
       if (e.key === "access_token" && !e.newValue) {
         setAccessToken(null);
         setUsername("");
+        setUserId(null);
         setPermissions([]);
         setGroups([]);
+        setIsSuperuser(false);
       }
     };
     window.addEventListener("storage", syncLogout);
@@ -119,36 +134,30 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!accessToken) return;
 
-    const onFocus= () => refreshPermissions();
-    window.addEventListener("focus", onFocus);
-
-    const interval = setInterval(refreshPermissions, 2 * 60 * 1000);
-
-
-
-
+    // If the token is already expired (e.g. stale localStorage), log out now.
+    // This is done BEFORE registering listeners so nothing leaks on early exit.
     const payload = decodeJwt(accessToken);
-    if (!payload?.exp) return;
-
-    const expiresAtMs = payload.exp * 1000;
-    const msUntilExpiry = expiresAtMs - Date.now();
-
+    if (!payload?.exp) {
+      logout();
+      return;
+    }
+    const msUntilExpiry = payload.exp * 1000 - Date.now();
     if (msUntilExpiry <= 0) {
-      // already expired (e.g. stale token loaded from localStorage)
       logout();
       return;
     }
 
-    const timer = setTimeout(() => {
-      logout();
-    }, msUntilExpiry);
+    const onFocus = () => refreshPermissions();
+    window.addEventListener("focus", onFocus);
+    const interval = setInterval(refreshPermissions, 2 * 60 * 1000);
+    const timer = setTimeout(logout, msUntilExpiry);
 
     return () => {
       window.removeEventListener("focus", onFocus);
-      clearInterval(interval); // stop periodic refresh
-      clearTimeout(timer); // cleanup if token changes/unmounts
-    }
-      
+      clearInterval(interval);
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken]);
 
   return (

@@ -48,11 +48,23 @@ def _list_key(conversation_id: int) -> str:
 
 
 def _ready_key(conversation_id: int) -> str:
+    # value "1" = the cache holds CACHE_SIZE messages, so older ones may exist
+    # in the database; "0" = the whole conversation fits in the cache.
     return f"chat:conv:{conversation_id}:ready"
 
 
 def _dump(message: dict) -> str:
     return json.dumps(message, sort_keys=True, separators=(",", ":"))
+
+
+def _expires_at(value: str) -> datetime:
+    """Parse the stored ISO timestamp into an aware datetime.
+
+    SQLite returns naive datetimes, so the JSON has no zone offset there.
+    Compare those as UTC instead of raising naive-vs-aware TypeError.
+    """
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
 
 
 async def ping() -> bool:
@@ -64,34 +76,63 @@ async def ping() -> bool:
         return False
 
 
+async def close() -> None:
+    """Release the Redis connection pool on shutdown.
+
+    The client is created at import time, so without this the pool's sockets
+    stay open until the process dies (and tests/dev reloads would leak one
+    pool per reload).
+    """
+    if _redis is None:
+        return
+    try:
+        await _redis.aclose()
+    except Exception:
+        logger.warning("Failed to close Redis client", exc_info=True)
+
+
 async def get_first_page(conversation_id: int, limit: int) -> Optional[dict]:
     """The newest `limit` messages from the cache, or None on a miss / Redis problem."""
     if not _usable():
         return None
     try:
         pipe = _redis.pipeline()
-        pipe.exists(_ready_key(conversation_id))
+        pipe.get(_ready_key(conversation_id))
         pipe.zrevrange(_list_key(conversation_id), 0, CACHE_SIZE - 1)
         ready, raw = await pipe.execute()
     except Exception:
         _pause("read failed")
         return None
 
-    if not ready or not raw:
+    if ready is None or not raw:
         return None
 
     now = datetime.now(timezone.utc)
     by_id = {}
-    for item in raw:                                   # newest first
-        message = json.loads(item)
-        expires_at = message["expires_at"].replace("Z", "+00:00")
-        if datetime.fromisoformat(expires_at) > now:
-            by_id.setdefault(message["id"], message)   # also drops accidental duplicates
+    try:
+        for item in raw:                                   # newest first
+            message = json.loads(item)
+            if _expires_at(message["expires_at"]) > now:
+                by_id.setdefault(message["id"], message)   # also drops accidental duplicates
+    except (ValueError, KeyError, TypeError):
+        # An old or corrupt entry (for example from an earlier schema) must be
+        # a miss, never a 500. Drop the keys so the next read refills from the DB.
+        logger.warning("Dropping unreadable cache entry for conversation %s", conversation_id, exc_info=True)
+        try:
+            await _redis.delete(_list_key(conversation_id), _ready_key(conversation_id))
+        except Exception:
+            _pause("cleanup after an unreadable entry failed")
+        return None
+
     items = list(by_id.values())
     if not items:
         return None
 
-    has_more = len(items) > limit or len(items) >= CACHE_SIZE
+    # ready == "1" means the cache was filled from a full window, so older
+    # messages exist in the database even if some cached ones have expired
+    # since. Without that flag, a page with more items than asked for is the
+    # only proof that older messages exist.
+    has_more = len(items) > limit or ready == "1"
     page = list(reversed(items[:limit]))               # oldest first, like the database path
     return {
         "items": page,
@@ -100,17 +141,23 @@ async def get_first_page(conversation_id: int, limit: int) -> Optional[dict]:
     }
 
 
-async def populate(conversation_id: int, newest_first: List[dict]) -> None:
-    """Fill the cache after reading the newest messages from the database."""
+async def populate(conversation_id: int, newest_first: List[dict], has_more: bool = True) -> None:
+    """Fill the cache after reading the newest messages from the database.
+
+    The ready flag is cleared first and set last, so readers never trust a
+    half-written list (or a stale snapshot from an earlier fill).
+    """
     if not _usable() or not newest_first:
         return
     try:
         key = _list_key(conversation_id)
+        ready_key = _ready_key(conversation_id)
         pipe = _redis.pipeline()
+        pipe.delete(ready_key)
         pipe.zadd(key, {_dump(m): m["id"] for m in newest_first})
         pipe.zremrangebyrank(key, 0, -(CACHE_SIZE + 1))
         pipe.expire(key, LIST_TTL)
-        pipe.set(_ready_key(conversation_id), "1", ex=READY_TTL)
+        pipe.set(ready_key, "1" if has_more else "0", ex=READY_TTL)
         await pipe.execute()
     except Exception:
         _pause("populate failed")

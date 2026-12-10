@@ -1,5 +1,7 @@
+import logging
 from pathlib import Path
 from typing import Optional
+from pydantic import field_validator
 from pydantic_settings import SettingsConfigDict, BaseSettings
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -9,6 +11,23 @@ class Settings(BaseSettings):
     secret_key: str
     cors_origins: str = "http://localhost:5173"
     redis_url: Optional[str] = None
+
+    # Connection pooling. 0 disables the pool (one connection per request,
+    # which is what serverless platforms need). Local dev / long-lived
+    # processes should keep a pool so requests reuse connections.
+    database_pool_size: int = 10
+    database_max_overflow: int = 5
+
+    @field_validator("secret_key")
+    @classmethod
+    def _warn_weak_secret(cls, value: str) -> str:
+        # A short HS256 key is brute-forceable. Do not hard-fail (that would
+        # take down an existing deployment on upgrade), but make it loud.
+        if len(value.encode()) < 32:
+            logging.getLogger(__name__).warning(
+                "SECRET_KEY is shorter than 32 bytes. Generate one with: openssl rand -hex 32"
+            )
+        return value
 
     model_config = SettingsConfigDict(
                     env_file=BASE_DIR / ".env",

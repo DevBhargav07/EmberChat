@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BASE_URL } from "../api/axios";
+import api from "../api/axios";
 
 // Opens one WebSocket for the logged-in user, reconnects automatically
 // with a growing delay if it drops, and hands every incoming event to
@@ -18,19 +19,62 @@ export function useChatSocket(onMessage) {
     let stopped = false;
     let retry = 0;
     let timer = null;
+    let heartbeat = null;
 
-    const connect = () => {
+    // The server closes sockets that go 90s without a frame, so keep the
+    // connection alive while the user is idle. Cleared with the socket.
+    const startHeartbeat = (ws) => {
+      clearInterval(heartbeat);
+      heartbeat = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "ping" }));
+        }
+      }, 25000);
+    };
+    const stopHeartbeat = () => {
+      clearInterval(heartbeat);
+      heartbeat = null;
+    };
+
+    const scheduleRetry = () => {
+      const delay = Math.min(1000 * 2 ** retry, 10000);
+      retry += 1;
+      timer = setTimeout(connect, delay);
+    };
+
+    const connect = async () => {
+      if (stopped) return;
       const token = localStorage.getItem("access_token");
-      if (!token) return;
+      if (!token) {
+        setStatus("closed");
+        return;
+      }
 
-      const url = `${BASE_URL.replace(/^http/, "ws")}/chat/ws?token=${encodeURIComponent(token)}`;
-      const ws = new WebSocket(url);
+      // Browsers can't send an Authorization header on a WebSocket, so ask the
+      // API for a 30-second single-use ticket and put THAT in the URL. The real
+      // access token never appears in a URL or in server logs.
+      let ticket;
+      try {
+        const { data } = await api.post("/chat/ws-ticket");
+        ticket = data.ticket;
+      } catch {
+        if (!stopped) {
+          setStatus("closed");
+          scheduleRetry();
+        }
+        return;
+      }
+      if (stopped) return;
+
+      const wsBase = BASE_URL.replace(/^http/, "ws");
+      const ws = new WebSocket(`${wsBase}/chat/ws?ticket=${encodeURIComponent(ticket)}`);
       socketRef.current = ws;
       setStatus("connecting");
 
       ws.onopen = () => {
         retry = 0;
         setStatus("open");
+        startHeartbeat(ws);
       };
 
       ws.onmessage = (event) => {
@@ -42,12 +86,12 @@ export function useChatSocket(onMessage) {
       };
 
       ws.onclose = (event) => {
+        stopHeartbeat();
+        if (socketRef.current === ws) socketRef.current = null;
         if (stopped) return; // intentional close (unmount / StrictMode re-run)
         setStatus("closed");
-        if (event.code === 4401) return; // unauthorized, retrying won't help
-        const delay = Math.min(1000 * 2 ** retry, 10000);
-        retry += 1;
-        timer = setTimeout(connect, delay);
+        if (event.code === 4401 || event.code === 4403) return; // auth/origin: retrying won't help
+        scheduleRetry();
       };
     };
 
@@ -56,7 +100,9 @@ export function useChatSocket(onMessage) {
     return () => {
       stopped = true;
       clearTimeout(timer);
+      stopHeartbeat();
       socketRef.current?.close();
+      socketRef.current = null;
     };
   }, []);
 

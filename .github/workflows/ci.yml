@@ -1,0 +1,163 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev-1]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.11"
+  NODE_VERSION: "22"
+
+jobs:
+  backend:
+    name: Backend (lint, security, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: sqlite+aiosqlite:///./test_ci.db
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef0123456789
+      REDIS_URL: ""
+      DATABASE_POOL_SIZE: "0"
+      CORS_ORIGINS: "http://localhost:5173"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Import the app
+        run: python -c "from app.main import app; print(f'{len(app.routes)} routes loaded')"
+
+      - name: Check migrations have a single head
+        run: test "$(alembic heads | wc -l)" -eq 1
+
+      - name: Lint (ruff)
+        run: ruff check app tests
+
+      - name: Static security scan (bandit)
+        run: bandit -q -r app -ll
+
+      - name: Dependency vulnerability audit (pip-audit)
+        run: pip-audit -r ../requirements.txt --progress-spinner off
+
+      - name: Tests (pytest)
+        run: pytest -q
+
+  cache:
+    # The backend job runs with REDIS_URL empty, so the cache is always a miss.
+    # This job runs the cache tests against a real Redis server instead, which
+    # catches anything fakeredis emulates differently from the real thing.
+    name: Cache (real Redis)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: sqlite+aiosqlite:///./test_ci.db
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef0123456789
+      # Database 15 is only used by this job, so flushing it is safe.
+      REDIS_URL: redis://localhost:6379/15
+      CACHE_TEST_REDIS: "1"
+      DATABASE_POOL_SIZE: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Cache tests against real Redis
+        run: pytest -q tests/test_cache.py
+
+  frontend:
+    name: Frontend (lint, build, audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint (oxlint)
+        run: npm run lint
+
+      - name: Build (vite)
+        run: npm run build
+
+      - name: Dependency vulnerability audit (npm)
+        run: npm audit --audit-level=high
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          curl -sSfL \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.24.0/gitleaks_8.24.0_linux_x64.tar.gz \
+            -o gitleaks.tar.gz
+          tar -xzf gitleaks.tar.gz gitleaks
+
+      - name: Scan source and history
+        run: ./gitleaks detect --source . --redact --no-banner --verbose
+
+  ci-success:
+    name: CI
+    if: always()
+    needs: [backend, cache, frontend, secrets]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail when any required job failed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
