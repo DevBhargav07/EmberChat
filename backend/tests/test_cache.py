@@ -55,6 +55,10 @@ async def redis_cache():
             await created.aclose()
         else:
             await client.flushdb()
+            # pytest-anyio gives every test a new event loop. A pooled socket
+            # made here cannot be reused there, so drop them before the loop
+            # closes (fakeredis never hits this).
+            await client.connection_pool.disconnect()
 
 
 def message(message_id: int, conversation_id: int = 1, seconds_left: int = 3600) -> dict:
