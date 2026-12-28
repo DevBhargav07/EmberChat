@@ -102,10 +102,29 @@ Opening a direct chat twice returns the same conversation: the code searches for
 | `sent_at` | timestamp with time zone | When the message was sent. |
 | `expires_at` | timestamp with time zone | `sent_at` + 24 hours. Stored per row, so a custom timer later needs no schema change. |
 
-Indexes:
+### Indexes
 
-- `ix_messages_conv_created_id` on `(conversation_id, sent_at, id)`: serves the newest page of a chat and the "older than" cursor.
-- `ix_messages_expires_at` on `(expires_at)`: serves the purge task and every "not expired yet" filter.
+An index makes a filtered or sorted query fast, at the cost of a little write time. These exist today:
+
+| Table | Index | Columns | Serves |
+| --- | --- | --- | --- |
+| `users` | `ix_users_email` (unique) | `email` | Login lookup, duplicate check |
+| `users` | `ix_users_username` (unique) | `username` | Duplicate check, profile update |
+| `regions` | `ix_regions_name` (unique) | `name` | Duplicate check |
+| `permissions` | `ix_permissions_codename` (unique) | `codename` | Permission checks, startup seed |
+| `groups` | `ix_groups_name` (unique) | `name` | Duplicate check |
+| `user_regions` | `ix_user_regions_region_id` | `region_id` | Visibility discovery ("who shares my region"), region delete |
+| `user_groups` | `ix_user_groups_group_id` | `group_id` | Group delete (foreign key cleanup) |
+| `group_permissions` | `ix_group_permissions_permission_id` | `permission_id` | Permission delete (foreign key cleanup) |
+| `user_permissions` | `ix_user_permissions_permission_id` | `permission_id` | Permission delete (foreign key cleanup) |
+| `conversation_member` | `ix_conversation_member_user_id` | `user_id` | Chat list, opening a direct chat, WebSocket membership |
+| `messages` | `ix_messages_conv_created_id` | `conversation_id, sent_at, id` | Newest page of a chat, cursor pages, last message per chat, unread counts |
+| `messages` | `ix_messages_expires_at` | `expires_at` | Purge task, every "not expired yet" filter |
+| `messages` | `ix_messages_sender_id` | `sender_id` | User delete (foreign key cleanup) |
+
+Primary keys already index `(conversation_id, user_id)` on `conversation_member` and `(user_id, group_id)` on the link tables. A query that filters only on the second column of a primary key, such as `conversation_member.user_id`, cannot use that key. That is why the reverse indexes above exist. Postgres does not add an index for a foreign key by itself, so a delete cascade would scan the whole table without them.
+
+There is no separate index for `messages.conversation_id`, because `ix_messages_conv_created_id` starts with that column. Migration `f4c2a9b1d3e7` drops the old single-column `ix_messages_conversation_id` from migrated databases and adds the six new indexes. `docs/LOGGING.md` lists which query uses which index and how slow queries are logged.
 
 ## 3. Rules the data follows
 

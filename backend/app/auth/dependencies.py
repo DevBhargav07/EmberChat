@@ -4,6 +4,7 @@ from sqlalchemy import select
 from app.database import get_async_session
 from app.models import User
 from app.auth.auth import decode_access_token
+from app.logging_config import user_id_var
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="users/login")
 
@@ -23,5 +24,7 @@ async def get_current_user(
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account is inactive")
 
+    # Every log line of this request now carries the user id.
+    user_id_var.set(user.id)
     return user
 

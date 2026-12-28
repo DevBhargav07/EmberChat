@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from typing_extensions import Annotated
@@ -14,9 +15,12 @@ from app.schemas import UserOut, UserCreate, LoginResponse
 from app.database import get_async_session
 from app.models import User, Group
 from app.rate_limit import client_ip, login_limiter, register_limiter
+from app.logging_config import user_id_var
 
 # load settings
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 SECRET_KEY = settings.secret_key  # Replace with your actual secret key
 ALGORITHM = "HS256"
@@ -83,6 +87,7 @@ router = APIRouter(
 async def create_user(user_create: UserCreate, request: Request, session: session_dependency):
     retry_after = register_limiter.hit(f"register:{client_ip(request)}")
     if retry_after:
+        logger.warning("auth_rate_limited", extra={"action": "register", "retry_after_s": retry_after})
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many sign-up attempts. Please try again later.",
@@ -112,6 +117,7 @@ async def create_user(user_create: UserCreate, request: Request, session: sessio
         await session.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email or Username already exists")
     await session.refresh(db_user)
+    logger.info("auth_registered", extra={"user_id": db_user.id})
     return db_user
 
 # @router.get("/users", response_model=List[UserOut])
@@ -140,6 +146,7 @@ async def login_user(
     limit_key = f"login:{client_ip(request)}:{form_data.username.lower()}"
     retry_after = login_limiter.hit(limit_key)
     if retry_after:
+        logger.warning("auth_rate_limited", extra={"action": "login", "retry_after_s": retry_after})
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many login attempts. Please try again later.",
@@ -158,6 +165,7 @@ async def login_user(
         form_data.password
     )
     if not user or not password_ok:
+        logger.warning("auth_login_failed", extra={"reason": "invalid_credentials"})
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, 
             detail="Invalid email or password",
@@ -165,9 +173,12 @@ async def login_user(
         )
     
     if not user.is_active:
+        logger.warning("auth_login_failed", extra={"reason": "inactive_account", "user_id": user.id})
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is inactive")
 
     login_limiter.reset(limit_key)  # successful password = start with a clean slate
+    user_id_var.set(user.id)
+    logger.info("auth_login_succeeded")
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     groups = [g.name for g in user.groups]
     permissions = sorted({perm.codename for g in user.groups for perm in g.permissions})

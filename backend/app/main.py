@@ -1,8 +1,10 @@
 import os
+import time
 import logging
 import asyncio
 from contextlib import asynccontextmanager, suppress
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
+from starlette.datastructures import Headers, MutableHeaders
 from app.routers import users, chat, messaging
 from app.chat_manager import purge_expired_messages
 from app.auth import auth
@@ -11,7 +13,10 @@ from app.database import engine, Base
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from app.config import settings
+from app.logging_config import RequestLoggingMiddleware, elapsed_ms, setup_logging
 from app import cache
+
+setup_logging()
 
 origins = [o.strip().rstrip("/") for o in settings.cors_origins.split(",") if o.strip()]
 logger = logging.getLogger(__name__)
@@ -31,6 +36,11 @@ SECURITY_HEADERS = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Uvicorn installs its own handlers after this module is imported, so
+    # apply our format again here.
+    setup_logging()
+    started = time.perf_counter()
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
@@ -39,8 +49,16 @@ async def lifespan(app: FastAPI):
         await ensure_crud_permissions(session)
         await ensure_default_groups(session)
 
-    status = "connected" if await cache.ping() else "off (no REDIS, or unreachable)"
-    logging.getLogger("uvicorn.error").info("Redis cache: %s", status)
+    cache_on = await cache.ping()
+    logger.info(
+        "startup_complete",
+        extra={
+            "redis_cache": "connected" if cache_on else "off (no REDIS_URL, or unreachable)",
+            "serverless": IS_SERVERLESS,
+            "purge_task": not IS_SERVERLESS,
+            "duration_ms": elapsed_ms(started),
+        },
+    )
 
     purge_task = None if IS_SERVERLESS else asyncio.create_task(purge_expired_messages())
     try:
@@ -68,22 +86,45 @@ app.add_middleware(
     max_age=720
 )
 
-@app.middleware("http")
-async def security_headers(request: Request, call_next):
-    response = await call_next(request)
-    for header, value in SECURITY_HEADERS.items():
-        response.headers.setdefault(header, value)
-    # Behind Vercel/nginx/Traefik the app sees http, so trust the proxy header.
-    is_https = (
-        request.url.scheme == "https"
-        or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https"
-    )
-    if is_https:
-        response.headers.setdefault(
-            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
-        )
-    return response
+class SecurityHeadersMiddleware:
+    """Add the security headers to every HTTP response.
 
+    Pure ASGI on purpose: BaseHTTPMiddleware runs the route in a child task,
+    which stops ContextVar values (the request and user ids used by the
+    logger) from flowing back to the outer request-logging middleware.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        # Behind Vercel/nginx/Traefik the app sees http, so trust the proxy header.
+        is_https = (
+            scope.get("scheme") == "https"
+            or Headers(scope=scope).get("x-forwarded-proto", "").split(",")[0].strip() == "https"
+        )
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for header, value in SECURITY_HEADERS.items():
+                    headers.setdefault(header, value)
+                if is_https:
+                    headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+# Order: the request logger is added last, so it is the outermost layer.
+# It adds X-Request-ID, times the whole request and logs one line after the
+# response. See docs/LOGGING.md.
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestLoggingMiddleware)
 
 app.include_router(users.router)
 app.include_router(auth.router)

@@ -18,6 +18,8 @@ os.environ["SECRET_KEY"] = "ci-only-secret-key-0123456789abcdef0123456789"
 os.environ.setdefault("REDIS_URL", "")
 os.environ["DATABASE_POOL_SIZE"] = "0"
 os.environ["CORS_ORIGINS"] = "http://testserver,http://localhost:5173"
+# Keep test output clean; tests that check log format build it directly.
+os.environ.setdefault("LOG_LEVEL", "WARNING")
 os.environ.pop("VERCEL", None)
 
 import pytest  # noqa: E402

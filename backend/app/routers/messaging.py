@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import time
+import uuid
 from collections import deque
 from typing import List, Optional
 from datetime import datetime, timezone
@@ -22,6 +23,7 @@ from app.auth.auth import (
 )
 from app.auth.permissions import IsAuthenticated, check_permission
 from app.config import settings
+from app.logging_config import request_id_var, user_id_var
 from app.models import ( Conversation, ConversationMember, Message, User, UserRegion, VisibilityLevel )
 from app.chat_manager import MESSAGE_TTL, manager
 from app.database import get_async_session, AsyncSessionLocal
@@ -408,8 +410,14 @@ async def _user_from_ticket(ticket: str, session: AsyncSession):
 
 @router.websocket("/ws")
 async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
+    # A socket is not an HTTP request, so it gets its own trace id. Every log
+    # line of this connection shares it.
+    request_id_var.set(f"ws-{uuid.uuid4().hex[:16]}")
+    connected_at = time.perf_counter()
+
     # Only same-site pages may open the socket, and only with a fresh ticket.
     if not _origin_allowed(websocket.headers.get("origin")):
+        logger.warning("ws_rejected", extra={"reason": "forbidden_origin"})
         await websocket.accept()
         await websocket.close(code=4403)  # forbidden origin
         return
@@ -418,15 +426,19 @@ async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
         user = await _user_from_ticket(ticket, session)
 
     if not user or not user.is_active:
+        logger.warning("ws_rejected", extra={"reason": "invalid_ticket"})
         await websocket.accept()
         await websocket.close(code=4401)  # custom code: "unauthorized", frontend won't retry
         return
 
     user_id = user.id
+    user_id_var.set(user_id)
     await manager.connect(user_id, websocket)
+    logger.info("ws_connected")
 
     # Per-connection frame budget (a deque of timestamps, dropped with the socket).
     frame_times: deque = deque()
+    frames_received = 0
 
     try:
         while True:
@@ -443,6 +455,7 @@ async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
 
             # Count every frame, valid or not. Otherwise a stream of garbage
             # JSON kept a socket busy without ever reaching the frame budget.
+            frames_received += 1
             now_frame = time.monotonic()
             while frame_times and frame_times[0] < now_frame - 60:
                 frame_times.popleft()
@@ -461,6 +474,7 @@ async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
             if not content or not isinstance(conversation_id, int) or conversation_id <= 0:
                 continue
 
+            save_started = time.perf_counter()
             try:
                 async with AsyncSessionLocal() as session:
                     member_ids = (
@@ -496,6 +510,13 @@ async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
                 logger.exception("Failed to save chat message")
                 await websocket.send_json({"type": "error", "detail": "Message could not be sent"})
                 continue
+            logger.debug(
+                "ws_message_saved",
+                extra={
+                    "conversation_id": conversation_id,
+                    "duration_ms": round((time.perf_counter() - save_started) * 1000, 2),
+                },
+            )
             await cache.add_message(out["message"])
             # Send to everyone in the conversation, including the sender, so all
             # of the sender's open tabs stay in sync.
@@ -506,3 +527,10 @@ async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
         pass
     finally:
         manager.disconnect(user_id, websocket)
+        logger.info(
+            "ws_disconnected",
+            extra={
+                "seconds": round(time.perf_counter() - connected_at, 2),
+                "frames": frames_received,
+            },
+        )

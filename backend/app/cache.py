@@ -95,6 +95,7 @@ async def get_first_page(conversation_id: int, limit: int) -> Optional[dict]:
     """The newest `limit` messages from the cache, or None on a miss / Redis problem."""
     if not _usable():
         return None
+    started = time.perf_counter()
     try:
         pipe = _redis.pipeline()
         pipe.get(_ready_key(conversation_id))
@@ -104,7 +105,11 @@ async def get_first_page(conversation_id: int, limit: int) -> Optional[dict]:
         _pause("read failed")
         return None
 
+    def _duration() -> float:
+        return round((time.perf_counter() - started) * 1000, 2)
+
     if ready is None or not raw:
+        logger.debug("cache_miss", extra={"conversation_id": conversation_id, "duration_ms": _duration()})
         return None
 
     now = datetime.now(timezone.utc)
@@ -126,7 +131,12 @@ async def get_first_page(conversation_id: int, limit: int) -> Optional[dict]:
 
     items = list(by_id.values())
     if not items:
+        logger.debug("cache_miss", extra={"conversation_id": conversation_id, "duration_ms": _duration()})
         return None
+    logger.debug(
+        "cache_hit",
+        extra={"conversation_id": conversation_id, "items": len(items), "duration_ms": _duration()},
+    )
 
     # ready == "1" means the cache was filled from a full window, so older
     # messages exist in the database even if some cached ones have expired
@@ -149,6 +159,7 @@ async def populate(conversation_id: int, newest_first: List[dict], has_more: boo
     """
     if not _usable() or not newest_first:
         return
+    started = time.perf_counter()
     try:
         key = _list_key(conversation_id)
         ready_key = _ready_key(conversation_id)
@@ -161,12 +172,22 @@ async def populate(conversation_id: int, newest_first: List[dict], has_more: boo
         await pipe.execute()
     except Exception:
         _pause("populate failed")
+        return
+    logger.debug(
+        "cache_populated",
+        extra={
+            "conversation_id": conversation_id,
+            "items": len(newest_first),
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+        },
+    )
 
 
 async def add_message(message: dict) -> None:
     """Call right after a message is saved. Always adds; the ready flag decides if reads trust it."""
     if not _usable():
         return
+    started = time.perf_counter()
     try:
         key = _list_key(message["conversation_id"])
         pipe = _redis.pipeline()
@@ -176,3 +197,11 @@ async def add_message(message: dict) -> None:
         await pipe.execute()
     except Exception:
         _pause("write failed")
+        return
+    logger.debug(
+        "cache_message_added",
+        extra={
+            "conversation_id": message["conversation_id"],
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+        },
+    )

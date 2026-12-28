@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     database_pool_size: int = 10
     database_max_overflow: int = 5
 
+    # Logging and timing. See app/logging_config.py and docs/LOGGING.md.
+    log_level: str = "INFO"
+    log_format: str = "json"  # "json" for collectors, "text" for a terminal
+    log_sql: bool = False  # log every SQL statement at INFO (no parameters)
+    slow_query_ms: float = 200
+    slow_request_ms: float = 1000
+
     @field_validator("secret_key")
     @classmethod
     def _warn_weak_secret(cls, value: str) -> str:

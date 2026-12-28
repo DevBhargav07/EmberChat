@@ -1,9 +1,14 @@
+import logging
 import os
+import time
 import uuid
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.pool import NullPool
 from app.config import settings
+
+query_logger = logging.getLogger("app.sql")
 
 class Base(DeclarativeBase):
     pass
@@ -42,6 +47,28 @@ else:
         pool_pre_ping=True,
         connect_args=_connect_args,
     )
+
+# Timing for every SQL statement. Slow queries always log a warning; with
+# LOG_SQL=1 every statement logs at INFO. Parameters are never logged because
+# they can hold password hashes and email addresses.
+def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    context._query_started = time.perf_counter()
+
+
+def _after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    started = getattr(context, "_query_started", None)
+    if started is None:
+        return
+    duration_ms = round((time.perf_counter() - started) * 1000, 2)
+    if duration_ms >= settings.slow_query_ms:
+        query_logger.warning("slow_query", extra={"duration_ms": duration_ms, "sql": statement})
+    elif settings.log_sql:
+        query_logger.info("sql_query", extra={"duration_ms": duration_ms, "sql": statement})
+
+
+event.listen(engine.sync_engine, "before_cursor_execute", _before_cursor_execute)
+event.listen(engine.sync_engine, "after_cursor_execute", _after_cursor_execute)
+
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,

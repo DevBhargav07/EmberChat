@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Set
 
@@ -50,11 +51,21 @@ async def purge_expired_messages(interval_seconds: int = 3600):
     this just keeps the table from growing forever."""
     while True:
         try:
+            started = time.perf_counter()
             async with AsyncSessionLocal() as session:
-                await session.execute(
+                result = await session.execute(
                     delete(Message).where(Message.expires_at <= datetime.now(timezone.utc))
                 )
                 await session.commit()
+            deleted = result.rowcount or 0
+            log = logger.info if deleted else logger.debug
+            log(
+                "purged_expired_messages",
+                extra={
+                    "deleted": deleted,
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                },
+            )
         except Exception:
             logger.exception("Failed to purge expired messages")
         await asyncio.sleep(interval_seconds)

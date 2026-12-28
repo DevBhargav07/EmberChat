@@ -38,6 +38,12 @@ class UserRegion(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     region_id: Mapped[int] = mapped_column(ForeignKey("regions.id"), primary_key=True)
 
+    __table_args__ = (
+        # The primary key starts with user_id, so lookups by region_id (the
+        # visibility filter and region delete) need their own index.
+        Index("ix_user_regions_region_id", "region_id"),
+    )
+
 #--------------------------------- User Table -----------------------------------------------
 class User(Base):
     __tablename__ = "users"
@@ -119,6 +125,10 @@ class UserGroup(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), primary_key=True)
 
+    # Postgres does not index foreign keys by itself. Without this, deleting a
+    # group scans the whole link table.
+    __table_args__ = (Index("ix_user_groups_group_id", "group_id"),)
+
 
 #---------------------------------- Group Permissions Table -------------------------------
 class GroupPermission(Base):
@@ -127,6 +137,8 @@ class GroupPermission(Base):
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), primary_key=True)
     permission_id: Mapped[int] = mapped_column(ForeignKey("permissions.id"), primary_key=True)
 
+    __table_args__ = (Index("ix_group_permissions_permission_id", "permission_id"),)
+
 
 #---------------------------------- User Permissions Table ---------------------------------
 class UserPermission(Base):
@@ -134,6 +146,8 @@ class UserPermission(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     permission_id: Mapped[int] = mapped_column(ForeignKey("permissions.id"), primary_key=True)
+
+    __table_args__ = (Index("ix_user_permissions_permission_id", "permission_id"),)
 
 #------------------------------------ Chat --------------------------------------------------
 class Conversation(Base):
@@ -163,6 +177,12 @@ class ConversationMember(Base):
     conversation: Mapped["Conversation"] = relationship(back_populates="members")
     user: Mapped["User"] = relationship()
 
+    __table_args__ = (
+        # The primary key is (conversation_id, user_id). Every chat list and
+        # direct-chat lookup filters by user_id first, so it needs this index.
+        Index("ix_conversation_member_user_id", "user_id"),
+    )
+
 class Message(Base):
     __tablename__ = "messages"
 
@@ -191,4 +211,7 @@ class Message(Base):
         ),
         # Used by the purge task and by every "not expired yet" filter.
         Index("ix_messages_expires_at", "expires_at"),
+        # Foreign key with ON DELETE CASCADE: without this index, deleting a
+        # user scans the whole messages table to find that user's messages.
+        Index("ix_messages_sender_id", "sender_id"),
     )

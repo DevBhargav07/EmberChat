@@ -163,7 +163,7 @@ docker compose down        # stop
 docker compose down -v     # stop and delete the database volume
 ```
 
-The API container reads `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `CORS_ORIGINS` and `DATABASE_POOL_SIZE` from the compose `environment` block. The host names `db` and `cache` are the service names, not `localhost`. The first start creates the tables and the default groups in the empty `chat` database.
+The API container reads `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `CORS_ORIGINS`, `DATABASE_POOL_SIZE` and the logging settings (`LOG_LEVEL`, `LOG_FORMAT`, `SLOW_QUERY_MS`, `SLOW_REQUEST_MS`) from the compose `environment` block. Logs are JSON lines on stdout; see `docs/LOGGING.md` for the fields and events. The host names `db` and `cache` are the service names, not `localhost`. The first start creates the tables and the default groups in the empty `chat` database.
 
 The image runs as a non-root user (`appuser`), listens on port 8000 and has a health check on `/chat/health`. CI does not build the image yet; see section 8.
 
