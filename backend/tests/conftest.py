@@ -11,7 +11,8 @@ import sys
 BACKEND_DIR = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
 
-os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./test_ci.db"
+# Default to SQLite. The CI Postgres job sets a real Postgres URL instead.
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./test_ci.db")
 os.environ["SECRET_KEY"] = "ci-only-secret-key-0123456789abcdef0123456789"
 # Default to no Redis (database path). The CI cache job sets a real URL instead.
 os.environ.setdefault("REDIS_URL", "")

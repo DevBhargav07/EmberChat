@@ -107,6 +107,55 @@ jobs:
       - name: Cache tests against real Redis
         run: pytest -q tests/test_cache.py
 
+  postgres:
+    # The backend job runs the same tests on SQLite. This job runs them on a
+    # real Postgres server, so Postgres-only problems (boolean columns, strict
+    # SQL, the migrations) fail here and not on the live database.
+    name: Postgres (migrations, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: chat
+          POSTGRES_PASSWORD: chat
+          POSTGRES_DB: chat_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U chat -d chat_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://chat:chat@localhost:5432/chat_test
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef0123456789
+      REDIS_URL: ""
+      DATABASE_POOL_SIZE: "0"
+      CORS_ORIGINS: "http://testserver,http://localhost:5173"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Apply migrations
+        run: alembic upgrade head
+
+      - name: Tests against Postgres
+        run: pytest -q
+
   frontend:
     name: Frontend (lint, build, audit)
     runs-on: ubuntu-latest
@@ -155,7 +204,7 @@ jobs:
   ci-success:
     name: CI
     if: always()
-    needs: [backend, cache, frontend, secrets]
+    needs: [backend, cache, postgres, frontend, secrets]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when any required job failed

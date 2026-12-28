@@ -61,6 +61,17 @@ The `backend` job never touches Redis. This job starts a real `redis:7-alpine` s
 
 The test suite also proves one cache hit end to end: it fills the cache, deletes the rows from SQLite, and still returns the message. So a broken cache reader becomes a red run, not a slow API.
 
+### `postgres` — Postgres (migrations, tests)
+
+The `backend` job runs the tests on SQLite. This job runs the same `pytest -q` on a real `postgres:16-alpine` service container.
+
+- `DATABASE_URL=postgresql+asyncpg://chat:chat@localhost:5432/chat_test` points the app at the service. The user, password and database names come from the service `env` block.
+- The `alembic upgrade head` step runs first, so the migration files are tested on Postgres and the tests run on the migrated schema.
+- The health check waits for `pg_isready` before the first step.
+- `REDIS_URL` stays empty, so the cache is off here and every read goes to Postgres.
+
+The SQLite job is not changed. Both run, so a problem that only one database shows still fails the pipeline. The tests touch the database directly in two places (`promote_to_superuser` and the cache test that deletes rows). Both go through `run_sql()` in `backend/tests/test_app.py`, which works on SQLite and on Postgres.
+
 ### `frontend` — Frontend (lint, build, audit)
 
 | Step | Command | What it proves |
@@ -80,9 +91,9 @@ A real key that is already in the history must be **removed and rotated**. A new
 
 ### `ci-success` — the gate
 
-This job needs the other four and runs with `if: always()`. It fails when any needed job failed or was cancelled.
+This job needs the other five and runs with `if: always()`. It fails when any needed job failed or was cancelled.
 
-Set **`ci-success`** as the required status check in the branch protection rule. Then GitHub blocks the merge button even when a needed job failed, and you do not have to list four checks by hand.
+Set **`ci-success`** as the required status check in the branch protection rule. Then GitHub blocks the merge button even when a needed job failed, and you do not have to list five checks by hand.
 
 ## 4. Run the same checks on your computer
 
@@ -117,6 +128,44 @@ docker stop redis-ci && docker rm redis-ci
 ```
 
 Database 15 is used on purpose. Do not point `CACHE_TEST_REDIS=1` at a database that holds data you need.
+
+### Tests against a real Postgres
+
+The same command as CI. Start Postgres 16 with the user, password and database name that CI uses:
+
+```bash
+docker run -d --name pg-ci \
+  -e POSTGRES_USER=chat -e POSTGRES_PASSWORD=chat -e POSTGRES_DB=chat_test \
+  -p 5432:5432 postgres:16-alpine
+
+cd backend
+export DATABASE_URL="postgresql+asyncpg://chat:chat@localhost:5432/chat_test"
+export SECRET_KEY="local-only-secret-key-0123456789abcdef0123456789"
+export REDIS_URL=""
+export DATABASE_POOL_SIZE=0
+
+.venv/bin/alembic upgrade head
+.venv/bin/python -m pytest -q
+
+docker stop pg-ci && docker rm pg-ci
+```
+
+A temporary database is fine: the tests only add their own accounts and delete them with the container. Never point this run at a database that holds data you need.
+
+### Run the API in Docker
+
+`Dockerfile` builds the backend image and `docker-compose.yml` starts three containers: Postgres, Redis and the API.
+
+```bash
+docker compose up --build
+# API docs: http://localhost:8000/docs   health: http://localhost:8000/chat/health
+docker compose down        # stop
+docker compose down -v     # stop and delete the database volume
+```
+
+The API container reads `DATABASE_URL`, `REDIS_URL`, `SECRET_KEY`, `CORS_ORIGINS` and `DATABASE_POOL_SIZE` from the compose `environment` block. The host names `db` and `cache` are the service names, not `localhost`. The first start creates the tables and the default groups in the empty `chat` database.
+
+The image runs as a non-root user (`appuser`), listens on port 8000 and has a health check on `/chat/health`. CI does not build the image yet; see section 8.
 
 ### Frontend
 
@@ -186,8 +235,8 @@ Never write a key in `ci.yml`, in a test file or in this document. The `secrets`
 
 | Missing | Effect | How to add it |
 | --- | --- | --- |
-| Deploy step | Nothing reaches a server. You deploy by hand. | Add a `deploy` job with `needs: [backend, cache, frontend, secrets]`, guard it with `if: github.ref == 'refs/heads/main'`, and use a GitHub **Environment** to hold the deploy key. |
-| Postgres tests | The tests run on SQLite. SQL that only Postgres accepts stays hidden. | Add a `services: postgres:16` block to a new job and set `DATABASE_URL` to it. Do not change the `backend` job, so both paths stay tested. |
+| Deploy step | Nothing reaches a server. You deploy by hand. | Add a `deploy` job with `needs: [backend, cache, postgres, frontend, secrets]`, guard it with `if: github.ref == 'refs/heads/main'`, and use a GitHub **Environment** to hold the deploy key. |
+| Docker image build | `Dockerfile` is not built in CI. A broken `COPY` or a new native package that needs a compiler fails only when you build by hand. | Add a job that runs `docker build -t emberchat-api .` after the tests, and put it in `needs` of `ci-success`. |
 | Coverage gate | Low test coverage does not fail the run. | Run `pytest --cov=app --cov-fail-under=80`. |
 | Frontend tests | Only lint and build run. No React test runs. | Add `npm test` after you add a test runner. |
 
@@ -202,6 +251,8 @@ Never write a key in `ci.yml`, in a test file or in this document. The `secrets`
 | `gitleaks` fails | A key is in the history | Remove the key, rotate it, and add a false positive to `.gitleaks.toml`. |
 | `test_ci.db` shows in `git status` | A local test run made the file | It is gitignored. Delete it if you want a clean tree. |
 | Cache job cannot connect | Redis was not ready | The health check usually prevents this. Check the service log in the run page. |
+| Postgres job fails on a boolean or a timestamp | SQLite is loose, Postgres is strict. Example: `SET is_superuser = 1` fails on a boolean column. | Use `TRUE` or a real boolean, and compare aware timestamps. Re-run the tests locally against the Postgres container (section 4). |
+| Postgres job fails in `Apply migrations` | A migration file is broken or has two heads | Run `alembic upgrade head` locally against Postgres and read the error. |
 
 ## 10. Where to look when a run fails
 

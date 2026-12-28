@@ -1,19 +1,33 @@
 """End-to-end checks for the security and chat behaviour we rely on."""
 
-import sqlite3
 import uuid
-from pathlib import Path
 
 import pytest
+from sqlalchemy import create_engine, text
 from starlette.websockets import WebSocketDisconnect
 
-_TEST_DB = Path(__file__).resolve().parents[1] / "test_ci.db"
+from app.config import settings
+
+
+def run_sql(statement: str, **params) -> None:
+    """Run one statement outside the app's async session (test setup only).
+
+    Works for SQLite and Postgres, so the same tests run on both.
+    """
+    # +asyncpg -> +psycopg2: psycopg2-binary is in requirements.txt, psycopg3 is not.
+    sync_url = settings.database_url.replace("+aiosqlite", "").replace("+asyncpg", "+psycopg2")
+    engine = create_engine(sync_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(statement), params)
+    finally:
+        engine.dispose()
 
 
 def promote_to_superuser(user_id: int) -> None:
     """Give a test account the privileges the real app grants via groups."""
-    with sqlite3.connect(_TEST_DB) as connection:
-        connection.execute("UPDATE users SET is_superuser = 1 WHERE id = ?", (user_id,))
+    # TRUE works on both: Postgres wants a boolean, SQLite accepts the keyword.
+    run_sql("UPDATE users SET is_superuser = TRUE WHERE id = :id", id=user_id)
 
 
 def _credentials() -> dict:

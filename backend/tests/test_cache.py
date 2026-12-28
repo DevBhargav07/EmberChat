@@ -16,7 +16,7 @@ import pytest
 
 from app import cache
 from app.config import settings
-from test_app import auth_headers, new_user, promote_to_superuser
+from test_app import auth_headers, new_user, promote_to_superuser, run_sql
 
 LIVE_REDIS = bool(settings.redis_url) and os.getenv("CACHE_TEST_REDIS") == "1"
 
@@ -235,14 +235,7 @@ def test_route_serves_the_first_page_from_the_cache(client, monkeypatch):
     assert first.json()["has_more"] is False
 
     # Remove the rows: only the cache can still answer this request.
-    import sqlite3
-    from pathlib import Path
-
-    db_file = Path(__file__).resolve().parents[1] / "test_ci.db"
-    with sqlite3.connect(db_file) as connection:
-        connection.execute(
-            "DELETE FROM messages WHERE conversation_id = ?", (conversation_id,)
-        )
+    run_sql("DELETE FROM messages WHERE conversation_id = :id", id=conversation_id)
 
     second = client.get(path, headers=auth_headers(alice["access_token"]), params={"limit": 10})
     assert second.status_code == 200
