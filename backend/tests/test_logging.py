@@ -4,6 +4,7 @@ import json
 import logging
 
 from app.logging_config import JsonFormatter, TextFormatter, request_id_var, user_id_var
+from test_app import auth_headers, new_user
 
 
 def _record(level: int = logging.INFO) -> logging.LogRecord:
@@ -60,3 +61,44 @@ def test_request_id_header_is_returned_and_echoed(client):
 
     echoed = client.get("/chat/health", headers={"X-Request-ID": "trace-abc"})
     assert echoed.headers["x-request-id"] == "trace-abc"
+
+
+def test_http_request_line_has_sql_query_count_and_time(client, caplog):
+    """The response log line shows the number of SQL queries and their total time."""
+    caplog.set_level(logging.INFO, logger="app.http")
+    _, session = new_user(client)  # registered and logged in before capture
+
+    caplog.clear()
+    response = client.get("/users/me", headers=auth_headers(session["access_token"]))
+    assert response.status_code == 200
+
+    entries = [
+        record
+        for record in caplog.records
+        if record.name == "app.http" and record.getMessage() == "http_request"
+    ]
+    assert entries, "the request did not write an http_request line"
+    entry = entries[-1]
+
+    # Path: auth user lookup + profile query + selectinloads for groups/permissions.
+    assert entry.sql_queries >= 2
+    assert entry.sql_ms >= 0
+    assert entry.duration_ms >= entry.sql_ms
+    assert entry.path == "/users/me"
+    assert entry.status == 200
+
+
+def test_request_without_sql_reports_zero_queries(client, caplog):
+    caplog.set_level(logging.INFO, logger="app.http")
+    caplog.clear()
+    response = client.get("/chat/health")
+    assert response.status_code == 200
+
+    entries = [
+        record
+        for record in caplog.records
+        if record.name == "app.http" and record.getMessage() == "http_request"
+    ]
+    assert entries
+    assert entries[-1].sql_queries == 0
+    assert entries[-1].sql_ms == 0

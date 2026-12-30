@@ -16,7 +16,6 @@ Settings come from app.config.settings (environment variables):
 
 from __future__ import annotations
 
-import contextvars
 import json
 import logging
 import sys
@@ -28,11 +27,17 @@ from typing import Any
 from starlette.datastructures import Headers
 
 from app.config import settings
+from app.request_context import RequestStats, request_id_var, request_stats_var, user_id_var
 
-# Filled by the request middleware and the auth code. A ContextVar belongs to
-# one asyncio task, so two requests running at once never see each other's ids.
-request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_id", default=None)
-user_id_var: contextvars.ContextVar[int | None] = contextvars.ContextVar("user_id", default=None)
+__all__ = [
+    "JsonFormatter",
+    "RequestLoggingMiddleware",
+    "TextFormatter",
+    "elapsed_ms",
+    "request_id_var",
+    "setup_logging",
+    "user_id_var",
+]
 
 logger = logging.getLogger("app.http")
 
@@ -50,6 +55,16 @@ def _extra_fields(record: logging.LogRecord) -> dict[str, Any]:
     return {key: value for key, value in record.__dict__.items() if key not in _STANDARD_ATTRS}
 
 
+def _context_fields() -> dict[str, Any]:
+    """Request and user ids that every log line of the current task carries."""
+    fields: dict[str, Any] = {}
+    if request_id := request_id_var.get():
+        fields["request_id"] = request_id
+    if (user_id := user_id_var.get()) is not None:
+        fields["user_id"] = user_id
+    return fields
+
+
 class JsonFormatter(logging.Formatter):
     """One JSON object per line, with request and user ids on every line."""
 
@@ -60,10 +75,8 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }
-        if request_id := request_id_var.get():
-            payload["request_id"] = request_id
-        if (user_id := user_id_var.get()) is not None:
-            payload["user_id"] = user_id
+        for key, value in _context_fields().items():
+            payload.setdefault(key, value)
         for key, value in _extra_fields(record).items():
             payload.setdefault(key, value)
         if record.exc_info:
@@ -75,13 +88,8 @@ class TextFormatter(logging.Formatter):
     """Readable single-line format for local development (LOG_FORMAT=text)."""
 
     def format(self, record: logging.LogRecord) -> str:
-        parts = []
-        if request_id := request_id_var.get():
-            parts.append(f"request_id={request_id}")
-        if (user_id := user_id_var.get()) is not None:
-            parts.append(f"user_id={user_id}")
-        for key, value in _extra_fields(record).items():
-            parts.append(f"{key}={value}")
+        parts = [f"{key}={value}" for key, value in _context_fields().items()]
+        parts += [f"{key}={value}" for key, value in _extra_fields(record).items()]
         line = f"{record.levelname:<7} {record.name}: {record.getMessage()}"
         if parts:
             line += " | " + " ".join(parts)
@@ -131,8 +139,9 @@ class RequestLoggingMiddleware:
     """Give each HTTP request an id, time it, and write one log line.
 
     This is a pure ASGI middleware, not BaseHTTPMiddleware: it runs in the same
-    task as the route handler, so the user id set by the auth dependency is
-    visible in the log line written after the response.
+    task as the route handler, so the user id set by the auth dependency and
+    the SQL counters in ``request_stats_var`` are visible in the log line
+    written after the response.
     """
 
     def __init__(self, app):
@@ -148,6 +157,8 @@ class RequestLoggingMiddleware:
         request_id = incoming[:64] if incoming else uuid.uuid4().hex
         request_token = request_id_var.set(request_id)
         user_token = user_id_var.set(None)
+        stats = RequestStats()
+        stats_token = request_stats_var.set(stats)
 
         method = scope.get("method", "")
         path = scope.get("path", "")  # no query string: it can hold secrets
@@ -169,22 +180,35 @@ class RequestLoggingMiddleware:
             "path": path,
             "client_ip": client_ip,
         }
+
+        def timing_fields() -> dict[str, Any]:
+            return {
+                "duration_ms": elapsed_ms(started),
+                "sql_queries": stats.sql_queries,
+                "sql_ms": round(stats.sql_ms, 2),
+            }
+
         try:
             await self.app(scope, receive, send_with_request_id)
         except Exception:
             logger.exception(
                 "http_request_failed",
-                extra={**fields, "status": status_code, "duration_ms": elapsed_ms(started)},
+                extra={**fields, "status": status_code, **timing_fields()},
             )
             raise
         else:
-            duration_ms = elapsed_ms(started)
-            level = logging.WARNING if status_code >= 500 or duration_ms >= settings.slow_request_ms else logging.INFO
+            timing = timing_fields()
+            level = (
+                logging.WARNING
+                if status_code >= 500 or timing["duration_ms"] >= settings.slow_request_ms
+                else logging.INFO
+            )
             logger.log(
                 level,
                 "http_request",
-                extra={**fields, "status": status_code, "duration_ms": duration_ms},
+                extra={**fields, "status": status_code, **timing},
             )
         finally:
+            request_stats_var.reset(stats_token)
             request_id_var.reset(request_token)
             user_id_var.reset(user_token)

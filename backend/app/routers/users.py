@@ -1,26 +1,67 @@
-from fastapi import APIRouter, HTTPException, Depends, status
-from typing import List
-from typing_extensions import Annotated
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
-from sqlalchemy.ext.asyncio import AsyncSession
-from app.database import get_async_session
-from app.models import User, Group, Permission
-from app.schemas import (
-    UserOut, ProfileResponse, GroupOut, UpdateUserGroups, UserDetailOut, PermissionOut, CreatePermission,
-    GroupDetailOut, CreateGroup, UpdateUserBasic, UpdateActiveStatus, UpdateSuperuserStatus
-)
-from app.auth.permissions import IsAuthenticated, IsSuperuser, require_permission_
+"""User administration: profile, listing, groups, permissions and status."""
 
-router = APIRouter(
-    prefix="/users",
-    tags=["users"],
+import re
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from typing_extensions import Annotated
+
+from app.auth.permissions import IsAuthenticated, IsSuperuser, require_permission_
+from app.database import get_async_session
+from app.models import Group, Permission, User
+from app.schemas import (
+    CreateGroup,
+    CreatePermission,
+    GroupDetailOut,
+    GroupOut,
+    PermissionOut,
+    ProfileResponse,
+    UpdateActiveStatus,
+    UpdateSuperuserStatus,
+    UpdateUserBasic,
+    UpdateUserGroups,
+    UserDetailOut,
+    UserOut,
 )
+
+router = APIRouter(prefix="/users", tags=["users"])
 
 session_dependency = Annotated[AsyncSession, Depends(get_async_session)]
 
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
-############################# Permissions Required Classes #######################################
+
+def _user_detail(user: User) -> dict:
+    """Response shape shared by the user-detail endpoints. Needs user.groups loaded."""
+    return {
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "created_at": user.created_at,
+        "is_active": user.is_active,
+        "is_superuser": user.is_superuser,
+        "groups": [g.name for g in user.groups],
+    }
+
+
+async def _get_user_or_404(session: AsyncSession, user_id: int) -> User:
+    """Load a user with their groups, or raise 404."""
+    user = await session.scalar(
+        select(User).options(selectinload(User.groups)).where(User.id == user_id)
+    )
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return user
+
+
+def _group_detail(group: Group) -> dict:
+    return {"id": group.id, "name": group.name, "permissions": [p.codename for p in group.permissions]}
+
+
+# ------------------------------- Profile -------------------------------
+
 
 @router.get("/me", response_model=ProfileResponse)
 async def get_my_profile(
@@ -34,36 +75,41 @@ async def get_my_profile(
             selectinload(User.permissions),  # direct grants, not only group ones
         )
         .where(User.id == current_user.id)
+        .execution_options(populate_existing=True)
     )
     user = await session.scalar(stmt)
-    groups = [g.name for g in user.groups]
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     permissions = sorted(
         {p.codename for g in user.groups for p in g.permissions}
         | {p.codename for p in user.permissions}
     )
-
     return {
         "id": user.id,
         "username": user.username,
         "email": user.email,
         "created_at": user.created_at,
         "is_superuser": user.is_superuser,
-        "groups": groups,
+        "groups": [g.name for g in user.groups],
         "permissions": permissions,
     }
 
-@router.get("/", response_model=List[UserOut])
+
+@router.get("/", response_model=list[UserOut])
 async def get_users(
     session: session_dependency,
-    # The page is already gated on view_users in the UI; enforce it here too so
-    # any authenticated account cannot enumerate every user's email address.
+    # The page is gated on view_users in the UI; enforce it here too so any
+    # authenticated account cannot list every user's email address.
     _: User = Depends(require_permission_("view_users")),
 ):
     result = await session.scalars(select(User).order_by(User.id).limit(100))
     return result.all()
 
-#-------------------------- Groups ------------------------------------------------
-@router.get("/groups", response_model=List[GroupOut])
+
+# -------------------------------- Groups --------------------------------
+
+
+@router.get("/groups", response_model=list[GroupOut])
 async def list_groups(
     session: session_dependency,
     _=Depends(require_permission_("change_users")),
@@ -71,18 +117,21 @@ async def list_groups(
     result = await session.scalars(select(Group))
     return result.all()
 
-@router.get("/admin/groups", response_model=List[GroupDetailOut])
+
+@router.get("/admin/groups", response_model=list[GroupDetailOut])
 async def list_groups_detailed(
     session: session_dependency,
-    _=Depends(require_permission_("change_groups"))
+    _=Depends(require_permission_("change_groups")),
 ):
-    stmt = select(Group).options(selectinload(Group.permissions))
-    result = await session.scalars(stmt)
-    groups = result.all()
+    groups = (
+        await session.scalars(select(Group).options(selectinload(Group.permissions)))
+    ).all()
     return [
         {"id": g.id, "name": g.name, "permissions": [p.codename for p in g.permissions]}
         for g in groups
     ]
+
+
 @router.post("/admin/groups", response_model=GroupDetailOut, status_code=status.HTTP_201_CREATED)
 async def create_group(
     payload: CreateGroup,
@@ -95,15 +144,18 @@ async def create_group(
 
     group = Group(name=payload.name)
     if payload.permission_ids:
-        perms_stmt = select(Permission).where(Permission.id.in_(payload.permission_ids))
-        perms = (await session.scalars(perms_stmt)).all()
+        perms = (
+            await session.scalars(
+                select(Permission).where(Permission.id.in_(payload.permission_ids))
+            )
+        ).all()
         group.permissions = list(perms)
 
     session.add(group)
     await session.commit()
     await session.refresh(group, attribute_names=["permissions"])
+    return _group_detail(group)
 
-    return {"id": group.id, "name": group.name, "permissions": [p.codename for p in group.permissions]}
 
 @router.delete("/admin/groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_group(
@@ -114,13 +166,14 @@ async def delete_group(
     group = await session.get(Group, group_id)
     if not group:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Group not found")
-
     await session.delete(group)
     await session.commit()
 
-#------------------------ Permissions ----------------------------------------------------------
 
-@router.get("/admin/permissions", response_model=List[PermissionOut])
+# ------------------------------ Permissions ------------------------------
+
+
+@router.get("/admin/permissions", response_model=list[PermissionOut])
 async def list_permissions(
     session: session_dependency,
     _=Depends(require_permission_("view_permissions")),
@@ -128,15 +181,20 @@ async def list_permissions(
     result = await session.scalars(select(Permission))
     return result.all()
 
+
 @router.post("/admin/permissions", response_model=PermissionOut, status_code=status.HTTP_201_CREATED)
 async def create_permission(
     payload: CreatePermission,
     session: session_dependency,
     _=Depends(require_permission_("add_permissions")),
 ):
-    existing = await session.scalar(select(Permission).where(Permission.codename == payload.codename))
+    existing = await session.scalar(
+        select(Permission).where(Permission.codename == payload.codename)
+    )
     if existing:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Permission codename already exists")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Permission codename already exists"
+        )
 
     permission = Permission(**payload.model_dump())
     session.add(permission)
@@ -144,55 +202,18 @@ async def create_permission(
     await session.refresh(permission)
     return permission
 
+
+# ------------------------------ Users by id ------------------------------
+
+
 @router.get("/{user_id}", response_model=UserDetailOut)
 async def get_user_detail(
     user_id: int,
     session: session_dependency,
-    _=Depends(require_permission_("change_users"))
+    _=Depends(require_permission_("change_users")),
 ):
-    stmt = (
-        select(User)
-        .options(selectinload(User.groups))
-        .where(User.id == user_id)
-    )
-    user = await session.scalar(stmt)
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return _user_detail(await _get_user_or_404(session, user_id))
 
-    return {
-        "id": user.id,
-        "username": user.username,
-        "email": user.email,
-        "created_at": user.created_at,
-        "is_active": user.is_active,
-        "is_superuser": user.is_superuser,
-        "groups": [g.name for g in user.groups]
-    }
-
-# @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-# async def delete_user(
-#     user_id: int,
-#     session: session_dependency,
-#     current_user: User = Depends(require_permission_("delete_users"))
-# ):
-#     user_to_delete = await session.get(User, user_id)
-#     if not user_to_delete:
-#         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
-#     if user_to_delete.id == current_user.id:
-#         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot delete your own account")
-
-#     await session.delete(user_to_delete)
-#     await session.commit()
-#     return None
-
-# @router.get("/groups", response_model=List[GroupOut])
-# async def list_groups(
-#     session: session_dependency,
-#     _=Depends(require_permission_("change_users")),
-# ):
-#     result = await session.scalars(select(Group))
-#     return result.all()
 
 @router.put("/{user_id}/groups", response_model=UserOut)
 async def update_user_groups(
@@ -201,26 +222,16 @@ async def update_user_groups(
     session: session_dependency,
     _=Depends(require_permission_("change_users")),
 ):
-    stmt = (
-        select(User)
-        .options(selectinload(User.groups))
-        .where(User.id == user_id)
-    )
-
-    user = await session.scalar(stmt)
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
-    new_groups_stmt = select(Group).where(Group.id.in_(payload.group_ids))
-    new_groups = (await session.scalars(new_groups_stmt)).all()
-
+    user = await _get_user_or_404(session, user_id)
+    new_groups = (
+        await session.scalars(select(Group).where(Group.id.in_(payload.group_ids)))
+    ).all()
     user.groups = list(new_groups)
     await session.commit()
     await session.refresh(user)
-
     return user
 
-#----------------------- Update User ----------------------------------
+
 @router.put("/{user_id}", response_model=UserDetailOut)
 async def update_user_basic(
     user_id: int,
@@ -228,53 +239,30 @@ async def update_user_basic(
     session: session_dependency,
     _=Depends(require_permission_("change_users")),
 ):
-    stmt = (
-        select(User)
-        .options(selectinload(User.groups))
-        .where(User.id == user_id)
-    )
-    user = await session.scalar(stmt)
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    user = await _get_user_or_404(session, user_id)
 
     username = payload.username.strip()
     email = payload.email.strip()
-
     if not username:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username cannot be empty")
-
-    import re
-    if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", email):
+    if not EMAIL_PATTERN.match(email):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid email address")
 
-    dupe_stmt = select(User).where(
-        User.id != user_id,
-        (User.username == username) | (User.email == email),
+    duplicate = await session.scalar(
+        select(User).where(User.id != user_id, (User.username == username) | (User.email == email))
     )
-    dupe = await session.scalar(dupe_stmt)
-    if dupe:
-        if dupe.username == username:
+    if duplicate:
+        if duplicate.username == username:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already taken")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already in use")
 
     user.username = username
     user.email = email
     await session.commit()
+    # expire_on_commit is off, so user.groups is still loaded: no second query.
+    return _user_detail(user)
 
-    groups_stmt = select(User).options(selectinload(User.groups)).where(User.id == user_id)
-    user = await session.scalar(groups_stmt)
 
-    return {
-        "id": user.id,
-        "username": user.username,
-        "email": user.email,
-        "created_at": user.created_at,
-        "is_active": user.is_active,
-        "is_superuser": user.is_superuser,
-        "groups": [g.name for g in user.groups],
-    }
-
-#------------------------ Update Active Status -------------------------------------
 @router.put("/{user_id}/active", response_model=UserDetailOut)
 async def update_user_active_status(
     user_id: int,
@@ -282,34 +270,17 @@ async def update_user_active_status(
     session: session_dependency,
     current_user: User = Depends(IsSuperuser()),
 ):
-    user = await session.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
+    user = await _get_user_or_404(session, user_id)
     if user.id == current_user.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You cannot deactivate your own account",
         )
-
     user.is_active = payload.is_active
     await session.commit()
-    await session.refresh(user)
+    return _user_detail(user)
 
-    groups_stmt = select(User).options(selectinload(User.groups)).where(User.id == user_id)
-    user = await session.scalar(groups_stmt)
 
-    return {
-        "id": user.id,
-        "username": user.username,
-        "email": user.email,
-        "created_at": user.created_at,
-        "is_active": user.is_active,
-        "is_superuser": user.is_superuser,
-        "groups": [g.name for g in user.groups],
-    }
-
-#------------------------ Update Superuser Status -------------------------------------
 @router.put("/{user_id}/superuser", response_model=UserDetailOut)
 async def update_user_superuser_status(
     user_id: int,
@@ -317,31 +288,12 @@ async def update_user_superuser_status(
     session: session_dependency,
     current_user: User = Depends(IsSuperuser()),
 ):
-    user = await session.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
+    user = await _get_user_or_404(session, user_id)
     if user.id == current_user.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You cannot change your own superuser status",
         )
-
     user.is_superuser = payload.is_superuser
     await session.commit()
-    await session.refresh(user)
-
-    groups_stmt = select(User).options(selectinload(User.groups)).where(User.id == user_id)
-    user = await session.scalar(groups_stmt)
-
-    return {
-        "id": user.id,
-        "username": user.username,
-        "email": user.email,
-        "created_at": user.created_at,
-        "is_active": user.is_active,
-        "is_superuser": user.is_superuser,
-        "groups": [g.name for g in user.groups],
-    }
-
-
+    return _user_detail(user)

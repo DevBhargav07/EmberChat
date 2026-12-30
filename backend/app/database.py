@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, Asyn
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.pool import NullPool
 from app.config import settings
+from app.request_context import request_stats_var
 
 query_logger = logging.getLogger("app.sql")
 
@@ -48,9 +49,11 @@ else:
         connect_args=_connect_args,
     )
 
-# Timing for every SQL statement. Slow queries always log a warning; with
-# LOG_SQL=1 every statement logs at INFO. Parameters are never logged because
-# they can hold password hashes and email addresses.
+# Timing for every SQL statement. Each statement is added to the SQL counters
+# of the current request (see app.request_context), so the http_request log
+# line shows how many queries ran and how long they took. Slow queries always
+# log a warning; with LOG_SQL=1 every statement logs at INFO. Parameters are
+# never logged because they can hold password hashes and email addresses.
 def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
     context._query_started = time.perf_counter()
 
@@ -59,11 +62,15 @@ def _after_cursor_execute(conn, cursor, statement, parameters, context, executem
     started = getattr(context, "_query_started", None)
     if started is None:
         return
-    duration_ms = round((time.perf_counter() - started) * 1000, 2)
+    duration_ms = (time.perf_counter() - started) * 1000
+    stats = request_stats_var.get()
+    if stats is not None:
+        stats.record_sql(duration_ms)
+    rounded_ms = round(duration_ms, 2)
     if duration_ms >= settings.slow_query_ms:
-        query_logger.warning("slow_query", extra={"duration_ms": duration_ms, "sql": statement})
+        query_logger.warning("slow_query", extra={"duration_ms": rounded_ms, "sql": statement})
     elif settings.log_sql:
-        query_logger.info("sql_query", extra={"duration_ms": duration_ms, "sql": statement})
+        query_logger.info("sql_query", extra={"duration_ms": rounded_ms, "sql": statement})
 
 
 event.listen(engine.sync_engine, "before_cursor_execute", _before_cursor_execute)

@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 
 from app.chat_manager import MESSAGE_TTL
 from app.config import settings
+from app.logging_config import elapsed_ms
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,11 @@ def _usable() -> bool:
 def _pause(reason: str) -> None:
     global _paused_until
     _paused_until = time.monotonic() + PAUSE_AFTER_FAILURE
-    logger.warning("messages cache paused for %ss: %s", PAUSE_AFTER_FAILURE, reason, exc_info=True)
+    logger.warning(
+        "cache_paused",
+        extra={"seconds": PAUSE_AFTER_FAILURE, "reason": reason},
+        exc_info=True,
+    )
 
 
 def _list_key(conversation_id: int) -> str:
@@ -88,7 +93,7 @@ async def close() -> None:
     try:
         await _redis.aclose()
     except Exception:
-        logger.warning("Failed to close Redis client", exc_info=True)
+        logger.warning("cache_close_failed", exc_info=True)
 
 
 async def get_first_page(conversation_id: int, limit: int) -> Optional[dict]:
@@ -105,11 +110,11 @@ async def get_first_page(conversation_id: int, limit: int) -> Optional[dict]:
         _pause("read failed")
         return None
 
-    def _duration() -> float:
-        return round((time.perf_counter() - started) * 1000, 2)
-
     if ready is None or not raw:
-        logger.debug("cache_miss", extra={"conversation_id": conversation_id, "duration_ms": _duration()})
+        logger.debug(
+            "cache_miss",
+            extra={"conversation_id": conversation_id, "duration_ms": elapsed_ms(started)},
+        )
         return None
 
     now = datetime.now(timezone.utc)
@@ -122,7 +127,9 @@ async def get_first_page(conversation_id: int, limit: int) -> Optional[dict]:
     except (ValueError, KeyError, TypeError):
         # An old or corrupt entry (for example from an earlier schema) must be
         # a miss, never a 500. Drop the keys so the next read refills from the DB.
-        logger.warning("Dropping unreadable cache entry for conversation %s", conversation_id, exc_info=True)
+        logger.warning(
+            "cache_entry_dropped", extra={"conversation_id": conversation_id}, exc_info=True
+        )
         try:
             await _redis.delete(_list_key(conversation_id), _ready_key(conversation_id))
         except Exception:
@@ -131,11 +138,18 @@ async def get_first_page(conversation_id: int, limit: int) -> Optional[dict]:
 
     items = list(by_id.values())
     if not items:
-        logger.debug("cache_miss", extra={"conversation_id": conversation_id, "duration_ms": _duration()})
+        logger.debug(
+            "cache_miss",
+            extra={"conversation_id": conversation_id, "duration_ms": elapsed_ms(started)},
+        )
         return None
     logger.debug(
         "cache_hit",
-        extra={"conversation_id": conversation_id, "items": len(items), "duration_ms": _duration()},
+        extra={
+            "conversation_id": conversation_id,
+            "items": len(items),
+            "duration_ms": elapsed_ms(started),
+        },
     )
 
     # ready == "1" means the cache was filled from a full window, so older
@@ -178,7 +192,7 @@ async def populate(conversation_id: int, newest_first: List[dict], has_more: boo
         extra={
             "conversation_id": conversation_id,
             "items": len(newest_first),
-            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            "duration_ms": elapsed_ms(started),
         },
     )
 
@@ -202,6 +216,6 @@ async def add_message(message: dict) -> None:
         "cache_message_added",
         extra={
             "conversation_id": message["conversation_id"],
-            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            "duration_ms": elapsed_ms(started),
         },
     )

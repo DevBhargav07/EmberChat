@@ -23,7 +23,7 @@ from app.auth.auth import (
 )
 from app.auth.permissions import IsAuthenticated, check_permission
 from app.config import settings
-from app.logging_config import request_id_var, user_id_var
+from app.logging_config import elapsed_ms, request_id_var, user_id_var
 from app.models import ( Conversation, ConversationMember, Message, User, UserRegion, VisibilityLevel )
 from app.chat_manager import MESSAGE_TTL, manager
 from app.database import get_async_session, AsyncSessionLocal
@@ -328,14 +328,12 @@ async def get_messages(
         has_more = len(rows) > limit or len(rows) >= cache.CACHE_SIZE
     else:
         has_more = len(rows) > limit
-    # has_more = len(rows) > limit
-    page = list(reversed(rows[:limit]))
-    # newest_first = (await session.scalars(stmt)).all()
-    # return list(reversed(newest_first))  # oldest first for display
+
+    page = list(reversed(rows[:limit]))  # oldest first, for display
     return {
         "items": page,
         "has_more": has_more,
-        "next_cursor": page[0].id if has_more and page else None
+        "next_cursor": page[0].id if has_more and page else None,
     }
 
 
@@ -447,7 +445,9 @@ async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
                     websocket.receive_json(), timeout=WS_IDLE_TIMEOUT_SECONDS
                 )
             except asyncio.TimeoutError:
-                logger.info("Closing idle websocket for user %s", user_id)
+                logger.info(
+                    "ws_idle_timeout", extra={"idle_seconds": WS_IDLE_TIMEOUT_SECONDS}
+                )
                 await websocket.close(code=1000)
                 break
             except ValueError:
@@ -507,14 +507,16 @@ async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
                         "message": MessageOut.model_validate(message).model_dump(mode="json"),
                     }
             except Exception:
-                logger.exception("Failed to save chat message")
+                logger.exception(
+                    "ws_message_save_failed", extra={"conversation_id": conversation_id}
+                )
                 await websocket.send_json({"type": "error", "detail": "Message could not be sent"})
                 continue
             logger.debug(
                 "ws_message_saved",
                 extra={
                     "conversation_id": conversation_id,
-                    "duration_ms": round((time.perf_counter() - save_started) * 1000, 2),
+                    "duration_ms": elapsed_ms(save_started),
                 },
             )
             await cache.add_message(out["message"])

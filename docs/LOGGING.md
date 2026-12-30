@@ -1,12 +1,13 @@
 # Logging and timings: what the server records and how to use it
 
-This file explains how the backend logs work, which timings it records, and how to read the logs when the app runs on more than one machine. The code is in `backend/app/logging_config.py` and the SQL timing hook is in `backend/app/database.py`.
+This file explains how the backend logs work, which timings it records, and how to read the logs when the app runs on more than one machine. The code is in `backend/app/logging_config.py`, the request-scoped counters are in `backend/app/request_context.py`, and the SQL timing hook is in `backend/app/database.py`.
 
 ## 1. The one-line summary
 
 - Every log line is one JSON object written to standard output.
 - Every HTTP request gets a `request_id`. The same id is on every log line of that request, and in the `X-Request-ID` response header.
 - Every response log line has a `duration_ms` field: the full time the server took to answer.
+- Every response log line also has `sql_queries` (how many SQL statements the request ran) and `sql_ms` (their total time). Use these to find slow requests and N+1 requests.
 - Every SQL statement is timed. A slow statement logs a `slow_query` warning.
 - Log lines carry the `user_id` once the request is authenticated.
 
@@ -15,7 +16,7 @@ Because each line is a separate JSON object, a central collector (Loki, CloudWat
 ## 2. A sample line
 
 ```json
-{"ts": "2026-12-28T10:15:22.431+00:00", "level": "INFO", "logger": "app.http", "message": "http_request", "request_id": "8d0c2f1a4b5e4c6d9a0b1c2d3e4f5a6b", "user_id": 12, "method": "GET", "path": "/chat/conversations", "client_ip": "203.0.113.7", "status": 200, "duration_ms": 18.4}
+{"ts": "2026-12-28T10:15:22.431+00:00", "level": "INFO", "logger": "app.http", "message": "http_request", "request_id": "8d0c2f1a4b5e4c6d9a0b1c2d3e4f5a6b", "user_id": 12, "method": "GET", "path": "/chat/conversations", "client_ip": "203.0.113.7", "status": 200, "duration_ms": 18.4, "sql_queries": 4, "sql_ms": 2.71}
 ```
 
 | Field | Meaning |
@@ -27,6 +28,8 @@ Because each line is a separate JSON object, a central collector (Loki, CloudWat
 | `request_id` | id of the HTTP request or WebSocket connection. Not present outside a request. |
 | `user_id` | id of the signed-in user. Present after authentication. |
 | `duration_ms` | Time in milliseconds for the timed operation. |
+| `sql_queries` | On `http_request`: number of SQL statements the request ran. 0 when the request hit no database. |
+| `sql_ms` | On `http_request`: total time of those SQL statements, in milliseconds. |
 | `error` | Stack trace of an exception, when there is one. |
 
 Other fields depend on the event. See the table in section 4.
@@ -49,8 +52,8 @@ The SQL log never includes the query parameters. Parameters can hold password ha
 
 | Message | Logger | Level | Written when | Extra fields |
 | --- | --- | --- | --- | --- |
-| `http_request` | `app.http` | `INFO`, or `WARNING` when status is 500+ or the request is slow | End of every HTTP request | `method`, `path`, `client_ip`, `status`, `duration_ms` |
-| `http_request_failed` | `app.http` | `ERROR` | A handler raised an exception | same fields, plus `error` |
+| `http_request` | `app.http` | `INFO`, or `WARNING` when status is 500+ or the request is slow | End of every HTTP request | `method`, `path`, `client_ip`, `status`, `duration_ms`, `sql_queries`, `sql_ms` |
+| `http_request_failed` | `app.http` | `ERROR` | A handler raised an exception | same fields as `http_request`, plus `error` |
 | `slow_query` | `app.sql` | `WARNING` | A SQL statement took at least `SLOW_QUERY_MS` | `duration_ms`, `sql` |
 | `sql_query` | `app.sql` | `INFO` | Every statement, only when `LOG_SQL=1` | `duration_ms`, `sql` |
 | `startup_complete` | `app.main` | `INFO` | The app finished its startup work | `redis_cache`, `serverless`, `purge_task`, `duration_ms` |
@@ -62,12 +65,18 @@ The SQL log never includes the query parameters. Parameters can hold password ha
 | `ws_rejected` | `app.routers.messaging` | `WARNING` | A socket had a bad origin or a bad ticket | `reason` |
 | `ws_disconnected` | `app.routers.messaging` | `INFO` | A socket closed, for any reason | `seconds`, `frames` |
 | `ws_message_saved` | `app.routers.messaging` | `DEBUG` | A chat message is saved to the database | `conversation_id`, `duration_ms` |
+| `ws_idle_timeout` | `app.routers.messaging` | `INFO` | A socket sent nothing for 90 seconds and is closed | `idle_seconds` |
+| `ws_message_save_failed` | `app.routers.messaging` | `ERROR` | Saving a WebSocket message failed | `conversation_id`, `error` |
 | `cache_hit`, `cache_miss` | `app.cache` | `DEBUG` | A first-page read checks Redis | `conversation_id`, `duration_ms` (`items` on a hit) |
 | `cache_populated` | `app.cache` | `DEBUG` | Messages are written to Redis after a database read | `conversation_id`, `items`, `duration_ms` |
 | `cache_message_added` | `app.cache` | `DEBUG` | A new message is added to Redis | `conversation_id`, `duration_ms` |
+| `cache_paused` | `app.cache` | `WARNING` | A Redis error paused the cache for 30 seconds | `seconds`, `reason`, `error` |
+| `cache_entry_dropped` | `app.cache` | `WARNING` | A stored cache entry could not be read and was removed | `conversation_id`, `error` |
 | `purged_expired_messages` | `app.chat_manager` | `INFO` when rows were deleted, `DEBUG` when 0 | The hourly cleanup task ran | `deleted`, `duration_ms` |
 
 Warnings and errors from the cache (Redis errors pause the cache for 30 seconds) and from failed database writes also go to this format with the request id, so a failure can be tied to the request that caused it.
+
+How the SQL counters work: the request middleware puts a small `RequestStats` object in a ContextVar before the route runs. The SQL hooks in `database.py` add one statement and its time to that object only when a request is active. Startup and purge-task queries are still timed and logged, but they are not added to some other request's totals. The `sql_ms` value is the time of the statements themselves. It can be smaller than `duration_ms`, which also covers password hashing, JSON work and network time.
 
 ## 5. Request ids
 
@@ -92,6 +101,28 @@ LOG_FORMAT=text LOG_LEVEL=DEBUG .venv/bin/uvicorn app.main:app --reload
 .venv/bin/uvicorn app.main:app | jq 'select(.request_id == "8d0c2f1a4b5e4c6d9a0b1c2d3e4f5a6b")'
 ```
 
+To find slow requests and N+1 requests from a JSON log stream:
+
+```bash
+# Requests that took 500 ms or more, slowest first
+jq -s 'map(select(.message == "http_request" and .duration_ms >= 500)) | sort_by(.duration_ms) | reverse' app.log
+
+# Requests that ran many SQL statements: likely an N+1 loop
+jq 'select(.message == "http_request" and .sql_queries > 10)' app.log
+
+# Requests where SQL took most of the time
+jq 'select(.message == "http_request" and .duration_ms > 0 and (.sql_ms / .duration_ms) > 0.7)' app.log
+
+# Group by route to see which endpoint runs the most queries
+jq -r 'select(.message == "http_request") | "\(.method) \(.path) queries=\(.sql_queries) sql_ms=\(.sql_ms) total_ms=\(.duration_ms)"' app.log | sort | uniq -c | sort -rn
+```
+
+What to look for:
+
+- **Slow request:** `duration_ms` is high but `sql_ms` is low. The time goes to code or an external call, not to the database.
+- **Slow database work:** `sql_ms` is close to `duration_ms`. Find the matching `slow_query` lines by `request_id` and check the statement and its indexes (section 9).
+- **N+1 request:** `sql_queries` is high and grows with the number of rows, for example 12 for a list of 10 chats. The fix is one query with a join or window function, as `list_conversations` does in `messaging.py`. The route tests do not catch this; the `sql_queries` field does.
+
 In Docker, the app writes to stdout, so `docker compose logs -f api` shows the lines. The compose file sets `LOG_FORMAT=json` and `LOG_LEVEL=INFO`.
 
 ## 7. Many instances (distributed setup)
@@ -112,6 +143,7 @@ Set the same log settings on every instance. If the collector expects a timestam
 - Log an event once, at the place where it happens. The request middleware already logs the status and duration of every HTTP request, so a route does not need its own "request finished" line.
 - Use `WARNING` for things an operator must look at (failed login bursts, rate limits, slow queries, slow requests). Use `ERROR` / `logger.exception` for failures that break an action.
 - Use `DEBUG` for high-volume timing detail (cache hits, each saved message).
+- Time code with `elapsed_ms(started)` from `app.logging_config` after `started = time.perf_counter()`, so every `duration_ms` value has the same unit and rounding.
 
 ## 9. Finding a missing index from the logs
 

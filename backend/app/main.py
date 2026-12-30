@@ -1,20 +1,29 @@
+"""Application entry point: create the app and wire its parts together.
+
+This file is the composition root. Routers hold the HTTP endpoints, services
+hold reusable database logic, auth holds identity and permissions, and the
+middleware handles cross-cutting concerns (CORS, headers, logging).
+"""
+
+import asyncio
+import logging
 import os
 import time
-import logging
-import asyncio
 from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI
-from starlette.datastructures import Headers, MutableHeaders
-from app.routers import users, chat, messaging
-from app.chat_manager import purge_expired_messages
-from app.auth import auth
-from app.auth.permissions import ensure_crud_permissions, ensure_default_groups
-from app.database import engine, Base
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from app.config import settings
-from app.logging_config import RequestLoggingMiddleware, elapsed_ms, setup_logging
+
 from app import cache
+from app.auth import auth
+from app.auth.permissions import ensure_crud_permissions, ensure_default_groups
+from app.chat_manager import purge_expired_messages
+from app.config import settings
+from app.database import Base, engine
+from app.logging_config import RequestLoggingMiddleware, elapsed_ms, setup_logging
+from app.middleware import SecurityHeadersMiddleware
+from app.routers import chat, messaging, users
 
 setup_logging()
 
@@ -26,13 +35,6 @@ logger = logging.getLogger(__name__)
 # in long-lived processes (local dev, uvicorn, containers).
 IS_SERVERLESS = bool(os.getenv("VERCEL"))
 
-SECURITY_HEADERS = {
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
-    "Cross-Origin-Opener-Policy": "same-origin",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -85,40 +87,6 @@ app.add_middleware(
     allow_headers=["*"],
     max_age=720
 )
-
-class SecurityHeadersMiddleware:
-    """Add the security headers to every HTTP response.
-
-    Pure ASGI on purpose: BaseHTTPMiddleware runs the route in a child task,
-    which stops ContextVar values (the request and user ids used by the
-    logger) from flowing back to the outer request-logging middleware.
-    """
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-
-        # Behind Vercel/nginx/Traefik the app sees http, so trust the proxy header.
-        is_https = (
-            scope.get("scheme") == "https"
-            or Headers(scope=scope).get("x-forwarded-proto", "").split(",")[0].strip() == "https"
-        )
-
-        async def send_with_headers(message):
-            if message["type"] == "http.response.start":
-                headers = MutableHeaders(scope=message)
-                for header, value in SECURITY_HEADERS.items():
-                    headers.setdefault(header, value)
-                if is_https:
-                    headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-            await send(message)
-
-        await self.app(scope, receive, send_with_headers)
-
 
 # Order: the request logger is added last, so it is the outermost layer.
 # It adds X-Request-ID, times the whole request and logs one line after the

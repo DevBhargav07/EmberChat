@@ -8,6 +8,7 @@ from fastapi import WebSocket
 from sqlalchemy import delete
 
 from app.database import AsyncSessionLocal
+from app.logging_config import elapsed_ms
 from app.models import Message
 
 logger = logging.getLogger(__name__)
@@ -61,11 +62,8 @@ async def purge_expired_messages(interval_seconds: int = 3600):
             log = logger.info if deleted else logger.debug
             log(
                 "purged_expired_messages",
-                extra={
-                    "deleted": deleted,
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-                },
+                extra={"deleted": deleted, "duration_ms": elapsed_ms(started)},
             )
         except Exception:
-            logger.exception("Failed to purge expired messages")
+            logger.exception("purge_expired_messages_failed")
         await asyncio.sleep(interval_seconds)
