@@ -1,7 +1,6 @@
 import { SkipBack } from "lucide-react";
 import { createContext, useContext, useState, useEffect } from "react";
 
-
 // Decodes a JWT's payload safely across all browsers without external dependencies.
 // Handles URL-safe base64 (- and _), missing padding, and UTF-8 characters.
 function decodeJwt(token) {
@@ -28,33 +27,39 @@ export function AuthProvider({ children }) {
   // On first load, check localStorage to see if a token already exists
   // (this is what keeps the user "logged in" after a page refresh)
   const [accessToken, setAccessToken] = useState(
-    localStorage.getItem("access_token")
+    localStorage.getItem("access_token"),
   );
   const [username, setUsername] = useState(
-    localStorage.getItem("username") || ""
+    localStorage.getItem("username") || "",
   );
 
-  const [ permissions, setPermissions ] = useState(
-    JSON.parse(localStorage.getItem("permissions") || "[]")
-  )
-
-  const [ groups,setGroups ] = useState(
-    JSON.parse(localStorage.getItem("groups") || "[]")
-  )
-
-  const [userId, setUserId] = useState(
-    localStorage.getItem("user_id") || null
+  const [permissions, setPermissions] = useState(
+    JSON.parse(localStorage.getItem("permissions") || "[]"),
   );
+
+  const [groups, setGroups] = useState(
+    JSON.parse(localStorage.getItem("groups") || "[]"),
+  );
+
+  const [userId, setUserId] = useState(localStorage.getItem("user_id") || null);
 
   const [isSuperuser, setIsSuperuser] = useState(
-    localStorage.getItem("is_superuser") === "true"
+    localStorage.getItem("is_superuser") === "true",
   );
 
-
-  const isAuthenticated = !!accessToken || !!localStorage.getItem("access_token");
+  const isAuthenticated =
+    !!accessToken || !!localStorage.getItem("access_token");
 
   // Called after a successful login
-  const login = ({ access, refresh, username: uname, permissions: perms, groups: grps, user_id, is_superuser }) => {
+  const login = ({
+    access,
+    refresh,
+    username: uname,
+    permissions: perms,
+    groups: grps,
+    user_id,
+    is_superuser,
+  }) => {
     if (refresh) localStorage.setItem("refresh_token", refresh);
     if (uname) localStorage.setItem("username", uname);
     if (user_id) localStorage.setItem("user_id", user_id);
@@ -69,15 +74,17 @@ export function AuthProvider({ children }) {
     setPermissions(perms || []);
     setGroups(grps || []);
     setIsSuperuser(!!is_superuser);
-  }
+  };
 
   // Called on logout, or when a refresh attempt fails
   const logout = ({ skipBackend = false } = {}) => {
-    // Notify backend to revoke session in Redis
+    // Notify backend to revoke session
     if (!localStorage.getItem("access_token") && !accessToken) return;
 
-    if (!skipBackend){
-      import("../api/auth").then(({ logoutUser }) => logoutUser?.()).catch(() => {});
+    if (!skipBackend) {
+      import("../api/auth")
+        .then(({ logoutUser }) => logoutUser?.())
+        .catch(() => {});
     }
 
     localStorage.removeItem("access_token");
@@ -109,9 +116,8 @@ export function AuthProvider({ children }) {
       const grps = response.data.groups || [];
       const superuser = !!response.data.is_superuser;
 
-
       setPermissions((prev) => {
-        if(JSON.stringify(prev) === JSON.stringify(perms)) return prev;
+        if (JSON.stringify(prev) === JSON.stringify(perms)) return prev;
         localStorage.setItem("permissions", JSON.stringify(perms));
         return perms;
       });
@@ -126,17 +132,16 @@ export function AuthProvider({ children }) {
         if (prev == superuser) return prev;
         localStorage.setItem("is_superuser", superuser);
         return superuser;
-      })
-
+      });
     } catch (err) {
-      if (err.response?.status == 401){
+      if (err.response?.status == 401) {
         logout({ skipBackend: true });
       }
       // Silently ignore — if this fails, the user just keeps their
       // last-known permissions until the next successful refresh.
     }
   };
-    
+
   const hasPermission = (codeName) => permissions.includes(codeName);
   const hasGroup = (groupName) => groups.includes(groupName);
 
@@ -173,7 +178,9 @@ export function AuthProvider({ children }) {
           setAccessToken(token);
           setUsername(localStorage.getItem("username") || "");
           setUserId(localStorage.getItem("user_id") || null);
-          setPermissions(JSON.parse(localStorage.getItem("permissions") || "[]"));
+          setPermissions(
+            JSON.parse(localStorage.getItem("permissions") || "[]"),
+          );
           setGroups(JSON.parse(localStorage.getItem("groups") || "[]"));
           setIsSuperuser(localStorage.getItem("is_superuser") === "true");
         }
@@ -193,19 +200,19 @@ export function AuthProvider({ children }) {
     if (!accessToken) return;
 
     const payload = decodeJwt(accessToken);
-    if(!payload?.exp){
+    if (!payload?.exp) {
       logout({ skipBackend: true });
       return;
     }
 
     const msUntilExpiry = payload.exp * 1000 - Date.now();
-    if (msUntilExpiry <= 0){
+    if (msUntilExpiry <= 0) {
       logout({ skipBackend: true });
       return;
     }
 
     let lastFetch = Date.now();
-    const onFocus= () => {
+    const onFocus = () => {
       // At most once in every 60s when returning to the tab
       if (Date.now() - lastFetch > 60_000) {
         lastFetch = Date.now();
@@ -215,16 +222,18 @@ export function AuthProvider({ children }) {
 
     window.addEventListener("focus", onFocus);
     const interval = setInterval(refreshPermissions, 2 * 60 * 1000);
-    const timer = setTimeout(() => {
-      logout({ skipBackend: true });
-    }, Math.min(msUntilExpiry, 2147483647));
+    const timer = setTimeout(
+      () => {
+        logout({ skipBackend: true });
+      },
+      Math.min(msUntilExpiry, 2147483647),
+    );
 
     return () => {
       window.removeEventListener("focus", onFocus);
       clearInterval(interval); // stop periodic refresh
       clearTimeout(timer); // cleanup if token changes/unmounts
-    }
-      
+    };
   }, [accessToken]);
 
   return (

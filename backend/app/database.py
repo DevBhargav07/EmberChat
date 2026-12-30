@@ -9,7 +9,8 @@ class Base(DeclarativeBase):
 
 engine = create_async_engine(
     settings.database_url,
-    poolclass=NullPool,
+    # poolclass=NullPool,
+    pool_size=5, max_overflow=5, pool_pre_ping=True, pool_recycle=300,
     connect_args={
         "statement_cache_size": 0,
         "prepared_statement_cache_size": 0,
