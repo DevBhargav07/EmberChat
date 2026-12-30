@@ -242,8 +242,6 @@ The tables are versioned with Alembic in `backend/alembic/versions/`. CI fails w
 
 The startup `create_all` makes a fresh database usable, but it never alters an existing table. On a database that already holds data, only migrations change the schema. The CI Postgres job runs `alembic upgrade head` on an empty database before the tests, so a broken migration fails there.
 
-The backend checks every table and column at startup. If the database is behind the models, it stops with a `schema_outdated` error that lists the missing parts and says to run `alembic upgrade head`. The Docker image runs `alembic upgrade head` before uvicorn starts, so containers migrate themselves.
-
 ## 9. Where data lives during tests
 
 | Test run | Database | Cache |
