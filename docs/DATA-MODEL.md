@@ -74,7 +74,7 @@ The app creates most rows itself on startup (section 5).
 
 ### `groups`, `user_groups`, `group_permissions`, `user_permissions` — how rights are given
 
-- `groups`: `id`, `name` (unique). Examples: `Admin`, `Operator`.
+- `groups`: `id`, `name` (unique). Examples: `Admin`, `Manager`, `Moderator`, `Support`, `Member`, `Guest`.
 - `user_groups`: links a user to a group.
 - `group_permissions`: links a group to a permission.
 - `user_permissions`: links a user **directly** to a permission, outside any group.
@@ -192,9 +192,13 @@ If `REDIS_URL` is empty, there is no cache at all. That is the default in tests.
 
 1. `create_all` creates any missing table from the models. Existing tables are not changed.
 2. `ensure_crud_permissions` adds a permission for each model table: `view_<table>`, `add_<table>`, `change_<table>`, `delete_<table>`. It skips the three link tables `user_groups`, `group_permissions`, `user_permissions`. It also adds `start_chat` with `model_name` = `chat`. Each insert is skipped when the codename already exists.
-3. `ensure_default_groups` creates two groups:
+3. `ensure_default_groups` creates six role groups:
    - `Admin`: every permission.
-   - `Operator`: every permission except codenames that start with `delete_`.
+   - `Manager`: every permission except codenames that start with `delete_`.
+   - `Moderator`: view and change users, view groups, view conversations and messages, delete messages, start chats.
+   - `Support`: view and change users, view conversations and messages, start chats.
+   - `Member`: view users, regions, conversations and messages, start chats.
+   - `Guest`: view conversations and messages, start chats.
 4. The first superuser (lowest id) is added to `Admin`.
 
 All of this is safe to run again: a second start adds nothing twice.

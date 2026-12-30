@@ -164,20 +164,67 @@ async def _grant_missing_permissions(
             session.add(GroupPermission(group_id=group.id, permission_id=perm.id))
 
 
+# Real-world role groups. Each entry maps a group name to either "all"
+# permissions, "no_delete" (manage without deleting), or an explicit set of
+# permission codenames.
+DEFAULT_GROUPS: dict[str, str | set[str]] = {
+    "Admin": "all",
+    "Manager": "no_delete",
+    "Moderator": {
+        "view_users",
+        "change_users",
+        "view_groups",
+        "view_conversations",
+        "view_messages",
+        "delete_messages",
+        "start_chat",
+    },
+    "Support": {
+        "view_users",
+        "change_users",
+        "view_conversations",
+        "view_messages",
+        "start_chat",
+    },
+    "Member": {
+        "view_users",
+        "view_regions",
+        "view_conversations",
+        "view_messages",
+        "start_chat",
+    },
+    "Guest": {
+        "view_conversations",
+        "view_messages",
+        "start_chat",
+    },
+}
+
+
+def _group_permissions(name: str, all_permissions: list[Permission]) -> list[Permission]:
+    rule = DEFAULT_GROUPS[name]
+    if rule == "all":
+        return all_permissions
+    if rule == "no_delete":
+        return [p for p in all_permissions if not p.codename.startswith("delete_")]
+    return [p for p in all_permissions if p.codename in rule]
+
+
 async def ensure_default_groups(session: AsyncSession) -> None:
-    """Create the Admin and Operator groups and seed their permissions.
+    """Create the default role groups and seed their permissions.
 
-    Admin gets every permission, Operator gets all except delete_*.
-    Idempotent: safe to run on every startup.
+    Admin gets every permission. Manager gets all except delete_*. Moderator,
+    Support, Member and Guest get a fixed set of permissions. Idempotent:
+    safe to run on every startup.
     """
-    admin_group = await _get_or_create_group(session, "Admin")
-    operator_group = await _get_or_create_group(session, "Operator")
-
     all_permissions = list(await session.scalars(select(Permission)))
-    await _grant_missing_permissions(session, admin_group, all_permissions)
 
-    operator_permissions = [p for p in all_permissions if not p.codename.startswith("delete_")]
-    await _grant_missing_permissions(session, operator_group, operator_permissions)
+    admin_group = await _get_or_create_group(session, "Admin")
+    for name in DEFAULT_GROUPS:
+        group = await _get_or_create_group(session, name)
+        await _grant_missing_permissions(
+            session, group, _group_permissions(name, all_permissions)
+        )
 
     await session.commit()
 
