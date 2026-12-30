@@ -58,6 +58,7 @@ The SQL log never includes the query parameters. Parameters can hold password ha
 | `slow_query` | `app.sql` | `WARNING` | A SQL statement took at least `SLOW_QUERY_MS` | `duration_ms`, `sql` |
 | `sql_query` | `app.sql` | `INFO` | Every statement, only when `LOG_SQL=1` | `duration_ms`, `sql` |
 | `startup_complete` | `app.main` | `INFO` | The app finished its startup work | `redis_cache`, `serverless`, `purge_task`, `duration_ms` |
+| `schema_outdated` | `app.main` | `ERROR` | Startup found tables or columns that the database does not have; the app stops | `missing` |
 | `auth_registered` | `app.auth.auth` | `INFO` | A new account is created | `user_id` |
 | `auth_login_succeeded` | `app.auth.auth` | `INFO` | A correct password | `user_id` |
 | `auth_login_failed` | `app.auth.auth` | `WARNING` | Wrong password, unknown email or inactive account | `reason` |
