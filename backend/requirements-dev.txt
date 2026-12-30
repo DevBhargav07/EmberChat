@@ -1,0 +1,9 @@
+# Development / CI only. Runtime dependencies live in ../requirements.txt.
+-r ../requirements.txt
+
+bandit>=1.8.0
+fakeredis>=2.30.0
+httpx>=0.28.0
+pip-audit>=2.9.0
+pytest>=8.3.0
+ruff>=0.9.0

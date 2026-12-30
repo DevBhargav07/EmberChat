@@ -3,7 +3,7 @@ import enum
 
 from sqlalchemy import Enum as SAEnum, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, Integer, ForeignKey, DateTime, func, Text
+from sqlalchemy import String, ForeignKey, DateTime, func, Text
 from datetime import datetime
 from typing import List, Optional
 from app.database import Base
@@ -38,6 +38,12 @@ class UserRegion(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     region_id: Mapped[int] = mapped_column(ForeignKey("regions.id"), primary_key=True)
 
+    __table_args__ = (
+        # The primary key starts with user_id, so lookups by region_id (the
+        # visibility filter and region delete) need their own index.
+        Index("ix_user_regions_region_id", "region_id"),
+    )
+
 #--------------------------------- User Table -----------------------------------------------
 class User(Base):
     __tablename__ = "users"
@@ -67,12 +73,15 @@ class User(Base):
     )
 
     def verify_password(self, plain: str) -> bool:
-        prehash = hashlib.sha256(plain.encode()).hexdigest()
+        # SHA-256 first (argon2 has a 72-byte-ish practical input limit and
+        # pre-hashing makes long passwords safe). Not used as a password hash
+        # on its own, so the "weak hash" warning does not apply.
+        prehash = hashlib.sha256(plain.encode()).hexdigest()  # nosec B324
         return pwd_context.verify(prehash, self.password)
 
     @staticmethod
     def hash_password(password: str) -> str:
-        prehash = hashlib.sha256(password.encode()).hexdigest()
+        prehash = hashlib.sha256(password.encode()).hexdigest()  # nosec B324
         return pwd_context.hash(prehash)
 
 
@@ -116,6 +125,10 @@ class UserGroup(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), primary_key=True)
 
+    # Postgres does not index foreign keys by itself. Without this, deleting a
+    # group scans the whole link table.
+    __table_args__ = (Index("ix_user_groups_group_id", "group_id"),)
+
 
 #---------------------------------- Group Permissions Table -------------------------------
 class GroupPermission(Base):
@@ -124,6 +137,8 @@ class GroupPermission(Base):
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), primary_key=True)
     permission_id: Mapped[int] = mapped_column(ForeignKey("permissions.id"), primary_key=True)
 
+    __table_args__ = (Index("ix_group_permissions_permission_id", "permission_id"),)
+
 
 #---------------------------------- User Permissions Table ---------------------------------
 class UserPermission(Base):
@@ -131,6 +146,8 @@ class UserPermission(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     permission_id: Mapped[int] = mapped_column(ForeignKey("permissions.id"), primary_key=True)
+
+    __table_args__ = (Index("ix_user_permissions_permission_id", "permission_id"),)
 
 #------------------------------------ Chat --------------------------------------------------
 class Conversation(Base):
@@ -156,16 +173,27 @@ class ConversationMember(Base):
     role: Mapped[str] = mapped_column(String(20), default="member")
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_read_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When this member's app last received a message. A sender message with
+    # sent_at <= this time shows the double tick (received).
+    last_delivered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     conversation: Mapped["Conversation"] = relationship(back_populates="members")
     user: Mapped["User"] = relationship()
+
+    __table_args__ = (
+        # The primary key is (conversation_id, user_id). Every chat list and
+        # direct-chat lookup filters by user_id first, so it needs this index.
+        Index("ix_conversation_member_user_id", "user_id"),
+    )
 
 class Message(Base):
     __tablename__ = "messages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    conversation_id: Mapped["Conversation"] = mapped_column(
-        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    # No index=True here: ix_messages_conv_created_id below already starts with
+    # conversation_id, so a separate single-column index only costs writes.
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE")
     )
     sender_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     content: Mapped[str] = mapped_column(Text)
@@ -173,15 +201,20 @@ class Message(Base):
 
     # Stored per message, so a future "custom timer" feature is just a different
     # value here, no schema change needed.
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
+        # Covers "newest page of this conversation" (conversation_id = ?, sent_at DESC, id DESC)
+        # and the older-than cursor: id < ?.
         Index(
             "ix_messages_conv_created_id",
             "conversation_id",
             "sent_at",
             "id",
         ),
+        # Used by the purge task and by every "not expired yet" filter.
         Index("ix_messages_expires_at", "expires_at"),
-        Index("ix_messages_converstation_id_id", "conversation_id", "id"),
+        # Foreign key with ON DELETE CASCADE: without this index, deleting a
+        # user scans the whole messages table to find that user's messages.
+        Index("ix_messages_sender_id", "sender_id"),
     )

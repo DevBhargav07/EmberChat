@@ -12,6 +12,7 @@
 @import "./styles/auth.css";
 @import "./styles/dashboard.css";
 @import "./styles/users.css";
+@import "./styles/groups.css";
 @import "./styles/profile.css";
 @import "./styles/visibility.css";
 @import "./styles/chat.css";

@@ -1,0 +1,58 @@
+# Runs the backend with Postgres and Redis for local learning.
+#   docker compose up --build
+# Then open http://localhost:8000/docs for the API docs.
+#   docker compose down          stop
+#   docker compose down -v       stop and delete the database volume
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: chat
+      POSTGRES_PASSWORD: chat
+      POSTGRES_DB: chat
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chat -d chat"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  cache:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # "db" and "cache" are the service names above, not localhost:
+      # inside a container, localhost is the container itself.
+      DATABASE_URL: postgresql+asyncpg://chat:chat@db:5432/chat
+      REDIS_URL: redis://cache:6379/0
+      SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-change-me-0123456789abcdef}
+      CORS_ORIGINS: http://localhost:5173
+      DATABASE_POOL_SIZE: "10"
+      # Logging (see docs/LOGGING.md). JSON on stdout for log collectors.
+      LOG_LEVEL: INFO
+      LOG_FORMAT: json
+      SLOW_QUERY_MS: "200"
+      SLOW_REQUEST_MS: "1000"
+      SQL_QUERY_WARN_COUNT: "10"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+
+volumes:
+  pgdata:

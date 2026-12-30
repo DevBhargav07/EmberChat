@@ -7,7 +7,7 @@ import { formatTime, truncate } from "./chatUtils";
 const STATUS_LABEL = {
   open: "Connected",
   connecting: "Connecting...",
-  closed: "Offline, retrying...",
+  offline: "Offline",
 };
 
 export default function ConversationList({
@@ -15,9 +15,11 @@ export default function ConversationList({
   people,
   activeId,
   status,
+  typingByConv,
   loading,
   onSelect,
   onStartChat,
+  onReconnect,
 }) {
   const [tab, setTab] = useState("chats");
   const [query, setQuery] = useState("");
@@ -38,6 +40,11 @@ export default function ConversationList({
             className={`chat-conn chat-conn-${status}`}
             title={STATUS_LABEL[status]}
           />
+          {status === "offline" && (
+            <button type="button" className="chat-reconnect-btn" onClick={onReconnect}>
+              Reconnect
+            </button>
+          )}
         </div>
         <Link to="/chat/visibility" className="chat-icon-link" title="Who can see me">
           <Settings2 size={18} />
@@ -94,9 +101,12 @@ export default function ConversationList({
 
               // In a 1-on-1 chat, a message is mine if the other person didn't send it.
               const lastIsMine = last && last.sender_id !== c.other_user.id;
-              const preview = last
-                ? `${lastIsMine ? "You: " : ""}${truncate(last.content, 20)}`
-                : "No recent messages";
+              const isTyping = Boolean(typingByConv?.[c.id]);
+              const preview = isTyping
+                ? "typing..."
+                : last
+                  ? `${lastIsMine ? "You: " : ""}${truncate(last.content, 20)}`
+                  : "No recent messages";
 
               return (
                 <button
@@ -120,7 +130,13 @@ export default function ConversationList({
                       )}
                     </div>
                     <div className="chat-item-bottom">
-                      <span className="chat-item-preview">{preview}</span>
+                      <span
+                        className={`chat-item-preview ${
+                          isTyping ? "chat-item-preview-typing" : ""
+                        }`}
+                      >
+                        {preview}
+                      </span>
                       {c.unread_count > 0 && <span className="chat-badge">{c.unread_count}</span>}
                     </div>
                   </div>

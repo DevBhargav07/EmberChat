@@ -5,7 +5,7 @@ from datetime import datetime
 class UserCreate(BaseModel):
     email: EmailStr
     username: str = Field(min_length=5, max_length=150)
-    password: str = Field(min_length=6)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class UserOut(BaseModel):
@@ -15,8 +15,12 @@ class UserOut(BaseModel):
     created_at: datetime
     is_superuser: bool
 
-    password: str = Field(exclude=True)
     model_config = ConfigDict(from_attributes=True)
+
+
+class UserListOut(UserOut):
+    groups: List[str] = Field(default_factory=list)
+    permissions: List[str] = Field(default_factory=list)
 
 
 class UserLogin(BaseModel):
@@ -33,6 +37,7 @@ class LoginResponse(BaseModel):
     is_superuser: bool
 
 class ProfileResponse(BaseModel):
+    id: int
     email: EmailStr
     username: str
     created_at: datetime
@@ -77,7 +82,7 @@ class GroupDetailOut(BaseModel):
 
 class CreateGroup(BaseModel):
     name: str
-    permission_ids: List[int] = []
+    permission_ids: List[int] = Field(default_factory=list)
 
 #-------------------- Permissions ------------------------
 class PermissionOut(BaseModel):
@@ -98,12 +103,11 @@ class RegionOut(BaseModel):
     id: int
     name: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class VisibilityUpdate(BaseModel):
     visibility: str
-    region_ids: List[int] = []
+    region_ids: List[int] = Field(default_factory=list)
 
 class MyVisibilityOut(BaseModel):
     visibility: str
@@ -114,8 +118,7 @@ class ChatUserOut(BaseModel):
     id: int
     username: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class MessageOut(BaseModel):
     id: int
@@ -125,8 +128,7 @@ class MessageOut(BaseModel):
     sent_at: datetime
     expires_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class MessagePage(BaseModel):
     items: List[MessageOut]
@@ -137,8 +139,16 @@ class ConversationOut(BaseModel):
     id: int
     type: str
     other_user: ChatUserOut
-    last_messasge: Optional[MessageOut] = None
+    last_message: Optional[MessageOut] = None
     unread_count: int = 0
+    # Lets the UI render the double-tick "delivered" and "read" receipts
+    # without another call.
+    other_last_delivered_at: Optional[datetime] = None
+    other_last_read_at: Optional[datetime] = None
+    # False when the two users' visibility or region settings no longer match,
+    # so the UI disables sending until they match again.
+    can_send: bool = True
+    send_block_reason: Optional[str] = None
 
 class OpenDirectRequest(BaseModel):
     user_id: int

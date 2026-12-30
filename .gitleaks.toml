@@ -1,0 +1,10 @@
+# Extend the default gitleaks rules; only silence known test/CI fixtures.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholder secrets used by tests and the CI workflow"
+paths = [
+  '''backend/tests/.*''',
+  '''\.github/workflows/.*''',
+]

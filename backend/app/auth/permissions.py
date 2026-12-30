@@ -1,200 +1,223 @@
-from fastapi import Depends, HTTPException, status
-from app.models import User, Permission, UserGroup, UserPermission, Group, GroupPermission
-from app.auth.dependencies import get_current_user
-from app.database import get_async_session, Base
-from typing import Type
-from typing_extensions import Annotated
+"""Permission checks and the default permission/group seeding for startup.
 
+A permission is checked in three ways:
+- the user is a superuser: always allowed;
+- a direct grant in user_permissions;
+- a grant through a group in group_permissions.
+"""
+
+from typing import Type
+
+from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.dependencies import CurrentUser, SessionDep, get_current_user
+from app.database import Base
+from app.models import Group, GroupPermission, Permission, User, UserGroup, UserPermission
+
+
 class BasePermission:
-    """BasePermission like DRF's. Baseclass and override has_permission"""
+    """Base class for reusable permission dependencies, like DRF's."""
+
+    message = "You do not have permission to perform this action."
+
     def has_permission(self, user: User) -> bool:
-        return NotImplementedError
+        raise NotImplementedError
 
     def __call__(self, user: User = Depends(get_current_user)) -> User:
         if not self.has_permission(user):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=self.message)
         return user
 
-    message = "You do not have permission to perform this action."
-
 
 class IsAuthenticated(BasePermission):
     message = "Authentication required."
+
     def has_permission(self, user: User) -> bool:
         return user is not None
 
+
 class IsSuperuser(BasePermission):
-    message = "Superuser Previliges required."
+    message = "Superuser privileges are required."
+
     def has_permission(self, user: User) -> bool:
         return user.is_superuser
 
+
 class IsActive(BasePermission):
     message = "Account is inactive."
+
     def has_permission(self, user: User) -> bool:
         return user.is_active
 
+
 def require_permissions(*permission_classes: Type[BasePermission]):
-    def dependency(user: User = Depends(get_current_user)):
+    def dependency(user: User = Depends(get_current_user)) -> User:
         for perm_cls in permission_classes:
             perm = perm_cls()
             if not perm.has_permission(user):
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=perm.message)
         return user
+
     return dependency
 
 
-SessionDep = Annotated[AsyncSession, Depends(get_async_session)]
-CurrentUser = Annotated[User, Depends(get_current_user)]
-
 async def check_permission(user: User, codename: str, session: AsyncSession) -> bool:
-    """ check if user has a specific permission (directly or via groups). """
+    """Return True when the user has the permission directly or via a group."""
     if user.is_superuser:
         return True
 
-    # checking permissions table
-    stmt = (
+    direct_grant = (
         select(Permission.id)
         .join(UserPermission, UserPermission.permission_id == Permission.id)
         .where(UserPermission.user_id == user.id, Permission.codename == codename)
     )
-    if await session.scalar(stmt):
+    if await session.scalar(direct_grant):
         return True
 
-    # checking in groups
-    stmt = (
+    group_grant = (
         select(Permission.id)
         .join(GroupPermission, GroupPermission.permission_id == Permission.id)
         .join(UserGroup, UserGroup.group_id == GroupPermission.group_id)
         .where(UserGroup.user_id == user.id, Permission.codename == codename)
     )
-    if await session.scalar(stmt):
-        return True
-
-    return False
+    return await session.scalar(group_grant) is not None
 
 
 def require_permission_(codename: str):
-    """
-    Dependency Factor. Usage:
-        Depends(require_permission) 
-    """
-    async def checker(
-        current_user: CurrentUser,
-        session: SessionDep
-    ):
-        has_perm = await check_permission(current_user, codename, session)
-        if not has_perm:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Permission Denied: {codename}")
+    """Dependency factory: ``Depends(require_permission_("view_users"))``."""
+
+    async def checker(current_user: CurrentUser, session: SessionDep):
+        if not await check_permission(current_user, codename, session):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Permission Denied: {codename}",
+            )
         return current_user
+
     return checker
 
-#---------------------- AutoGenerating CRUD Permissions ----------------------------------------
-async def ensure_crud_permissions(session: AsyncSession):
-    """
-    Scan all models and create default CRUD permissions.
-    Call this once on app startup.
-    """
-    system_tables = {
-        "user_groups", "group_permissions", "user_permissions",
-    }
 
-    # Public, stable API — every mapper registered against Base
+# ---------------------- Auto-generating CRUD permissions ----------------------
+
+
+async def ensure_crud_permissions(session: AsyncSession) -> None:
+    """Create one view/add/change/delete permission for every model.
+
+    Idempotent: safe to run on every startup.
+    """
+    system_tables = {"user_groups", "group_permissions", "user_permissions"}
     models = [
         mapper.class_
         for mapper in Base.registry.mappers
         if mapper.class_.__tablename__ not in system_tables
     ]
 
-    created_count = 0
+    wanted: dict[str, tuple[str, str]] = {}  # codename -> (model_name, name)
     for model in models:
         table_name = model.__tablename__
-        actions = [
-            ("view", f"Can view {table_name}"),
-            ("add", f"Can add {table_name}"),
-            ("change", f"Can change {table_name}"),
-            ("delete", f"Can delete {table_name}"),
-        ]
-        for action, name in actions:
-            codename = f"{action}_{table_name}"
-            exists_stmt = select(Permission).where(Permission.codename == codename)
-            existing = await session.scalar(exists_stmt)
-            if not existing:
-                perm = Permission(
-                    model_name=table_name,
-                    codename=codename,
-                    name=name,
-                )
-                session.add(perm)
-                created_count += 1
+        for action in ("view", "add", "change", "delete"):
+            wanted[f"{action}_{table_name}"] = (table_name, f"Can {action} {table_name}")
 
-    await session.commit()  # commit once, outside the loop
-    # print(f"CRUD permissions ensured for {len(models)} models — {created_count} new permissions created.")
+    # Permissions the code checks explicitly but that are not CRUD on a model.
+    # Without this row, start_chat could never be granted to a normal account.
+    wanted["start_chat"] = ("chat", "Can start new conversations")
 
-#-------------------------- AutoGenerating Groups ---------------------------------------
-async def ensure_default_groups(session: AsyncSession):
+    # One query for everything that already exists, instead of one per codename.
+    existing = set(await session.scalars(select(Permission.codename)))
+    missing = [
+        Permission(model_name=model_name, codename=codename, name=name)
+        for codename, (model_name, name) in wanted.items()
+        if codename not in existing
+    ]
+    if missing:
+        session.add_all(missing)
+        await session.commit()
+
+
+# ---------------------------- Default groups ----------------------------
+
+
+# Real-world role groups. Each entry maps a group name to either "all"
+# permissions, "no_delete" (manage without deleting), or an explicit set of
+# permission codenames.
+DEFAULT_GROUPS: dict[str, str | set[str]] = {
+    "Admin": "all",
+    "Manager": "no_delete",
+    "Moderator": {
+        "view_users",
+        "change_users",
+        "view_groups",
+        "view_conversations",
+        "view_messages",
+        "delete_messages",
+        "start_chat",
+    },
+    "Support": {
+        "view_users",
+        "change_users",
+        "view_conversations",
+        "view_messages",
+        "start_chat",
+    },
+    "Member": {
+        "view_users",
+        "view_regions",
+        "view_conversations",
+        "view_messages",
+        "start_chat",
+    },
+    "Guest": {
+        "view_conversations",
+        "view_messages",
+        "start_chat",
+    },
+}
+
+
+def _group_permissions(name: str, all_permissions: list[Permission]) -> list[Permission]:
+    rule = DEFAULT_GROUPS[name]
+    if rule == "all":
+        return all_permissions
+    if rule == "no_delete":
+        return [p for p in all_permissions if not p.codename.startswith("delete_")]
+    return [p for p in all_permissions if p.codename in rule]
+
+
+async def ensure_default_groups(session: AsyncSession) -> None:
+    """Create the default role groups and seed their permissions.
+
+    Admin gets every permission. Manager gets all except delete_*. Moderator,
+    Support, Member and Guest get a fixed set of permissions. Idempotent:
+    safe to run on every startup.
     """
-    Create default groups and assign permissions automatically.
-    Idempotent: safe to run on every startup 
-    """
-    admin_group = await session.scalar(
-        select(Group).where(Group.name=="Admin")
-    )
+    all_permissions = list(await session.scalars(select(Permission)))
 
-    if not admin_group:
-        admin_group = Group(name="Admin")
-        session.add(admin_group)
-        await session.flush()
-        # print("[GRANT] Created 'Admin' group")
+    # Load all groups and all grants once, then compare in Python.
+    groups = {g.name: g for g in await session.scalars(select(Group))}
+    new_groups = [Group(name=name) for name in DEFAULT_GROUPS if name not in groups]
+    if new_groups:
+        session.add_all(new_groups)
+        await session.flush()  # assigns the ids
+        groups.update({g.name: g for g in new_groups})
 
-    operator_group = await session.scalar(
-        select(Group).where(Group.name=="Operator")
-    )
+    rows = await session.execute(select(GroupPermission.group_id, GroupPermission.permission_id))
+    granted = {(row.group_id, row.permission_id) for row in rows}
 
-    if not operator_group:
-        operator_group = Group(name="Operator")
-        session.add(operator_group)
-        await session.flush()
-        # print("[GRANT] Created 'Operator' group")
-
-    all_perms = await session.scalars(select(Permission))
-    for perm in all_perms:
-        exists = await session.scalar(
-            select(GroupPermission).where(
-                GroupPermission.group_id == admin_group.id,
-                GroupPermission.permission_id == perm.id
-            )
+    for name in DEFAULT_GROUPS:
+        group = groups[name]
+        session.add_all(
+            GroupPermission(group_id=group.id, permission_id=perm.id)
+            for perm in _group_permissions(name, all_permissions)
+            if (group.id, perm.id) not in granted
         )
-        if not exists:
-            session.add(GroupPermission(
-                group_id=admin_group.id,
-                permission_id= perm.id
-            ))
-    operator_perms = await session.scalars(
-        select(Permission).where(
-            Permission.codename.notlike("delete_%")
-        )
-    )
-    for perm in operator_perms:
-        exists = await session.scalar(
-            select(GroupPermission).where(
-                GroupPermission.group_id == operator_group.id,
-                GroupPermission.permission_id == perm.id,
-            )
-        )
-        if not exists:
-            session.add(GroupPermission(
-                group_id=operator_group.id,
-                permission_id=perm.id,
-            ))
-    
+
     await session.commit()
-    # print("[Groups] Permissions assigned to default groups.")
+    admin_group = groups["Admin"]
 
     first_superuser = await session.scalar(
-        select(User).where(User.is_superuser == True).order_by(User.id.asc())
+        select(User).where(User.is_superuser.is_(True)).order_by(User.id.asc())
     )
     if first_superuser:
         in_admin = await session.scalar(
@@ -204,9 +227,5 @@ async def ensure_default_groups(session: AsyncSession):
             )
         )
         if not in_admin:
-            session.add(UserGroup(
-                user_id=first_superuser.id,
-                group_id=admin_group.id,
-            ))
+            session.add(UserGroup(user_id=first_superuser.id, group_id=admin_group.id))
             await session.commit()
-            # print(f"[Groups] Assigned '{first_superuser.username}' to Admin group.")

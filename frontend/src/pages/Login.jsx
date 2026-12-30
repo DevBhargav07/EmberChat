@@ -20,7 +20,12 @@ export default function Login() {
     return <Navigate to="/dashboard" replace />;
   }
 
-  const redirectTo = location.state?.from || "/dashboard";
+  // Only allow an internal path. Reject full URLs like "//evil.example".
+  const from = location.state?.from;
+  const redirectTo =
+    typeof from === "string" && from.startsWith("/") && !from.startsWith("//")
+      ? from
+      : "/dashboard";
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -37,11 +42,10 @@ export default function Login() {
     setLoading(true);
     try {
       const response = await loginUser(formData.email, formData.password);
-      const { access_token, refresh_token, username, permissions, groups, user_id, is_superuser } = response.data;
+      const { access_token, username, permissions, groups, user_id, is_superuser } = response.data;
 
       login({
         access: access_token,
-        refresh: refresh_token,
         username: username,
         permissions: permissions,
         groups: groups,

@@ -1,0 +1,128 @@
+/* ==========================================================================
+   GROUP BADGES — one icon + color tone for each group name
+   ========================================================================== */
+
+.group-badge {
+  --group-fg: var(--accent);
+  --group-bg: var(--sidebar-active-bg);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  vertical-align: middle;
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.group-badge svg {
+  flex-shrink: 0;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.group-badge-pill {
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  background: var(--group-bg);
+  color: var(--group-fg);
+  border: 1px solid color-mix(in srgb, var(--group-fg) 28%, transparent);
+  font-size: 11.5px;
+}
+
+.group-badge-plain {
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.group-badge:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--group-fg) 18%, transparent);
+}
+
+.group-badge:hover svg {
+  transform: rotate(-8deg) scale(1.12);
+}
+
+.group-badge-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Distinct tones per group type */
+.group-badge-admin {
+  --group-fg: #ef4444;
+  --group-bg: rgba(239, 68, 68, 0.12);
+}
+.group-badge-manager {
+  --group-fg: #8b5cf6;
+  --group-bg: rgba(139, 92, 246, 0.13);
+}
+.group-badge-moderator {
+  --group-fg: #f59e0b;
+  --group-bg: rgba(245, 158, 11, 0.14);
+}
+.group-badge-support {
+  --group-fg: #0ea5e9;
+  --group-bg: rgba(14, 165, 233, 0.13);
+}
+.group-badge-member {
+  --group-fg: #10b981;
+  --group-bg: rgba(16, 185, 129, 0.13);
+}
+.group-badge-guest {
+  --group-fg: #64748b;
+  --group-bg: rgba(100, 116, 139, 0.14);
+}
+.group-badge-default {
+  --group-fg: var(--accent);
+  --group-bg: var(--sidebar-active-bg);
+}
+
+.group-badge-plain.group-badge-admin,
+.group-badge-plain.group-badge-manager,
+.group-badge-plain.group-badge-moderator,
+.group-badge-plain.group-badge-support,
+.group-badge-plain.group-badge-member,
+.group-badge-plain.group-badge-guest,
+.group-badge-plain.group-badge-default {
+  background: transparent;
+}
+
+/* Modal / admin picker rows */
+.modal-group-item .group-badge {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-group-card-header .group-badge {
+  font-size: 15px;
+}
+
+/* Smooth fade-in used by lists. */
+@keyframes group-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.group-badge {
+  animation: group-fade-in 0.22s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group-badge,
+  .group-badge svg {
+    animation: none;
+    transition: none;
+  }
+}

@@ -1,17 +1,29 @@
+import asyncio
 import logging
+import time
+import uuid
+from collections import deque
 from typing import List, Optional
 from datetime import datetime, timezone
 from typing_extensions import Annotated
 
 from fastapi import Depends, APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect, status
-from jose import jwt, JWTError
-from sqlalchemy import and_, func, or_, select
+import jwt
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, aliased
 
 from app import cache
-from app.auth.auth import ALGORITHM, SECRET_KEY
+from app.auth.auth import (
+    ALGORITHM,
+    SECRET_KEY,
+    WS_TICKET_EXPIRE_SECONDS,
+    WS_TICKET_SCOPE,
+    create_ws_ticket,
+)
 from app.auth.permissions import IsAuthenticated, check_permission
+from app.config import settings
+from app.logging_config import elapsed_ms, request_id_var, user_id_var
 from app.models import ( Conversation, ConversationMember, Message, User, UserRegion, VisibilityLevel )
 from app.chat_manager import MESSAGE_TTL, manager
 from app.database import get_async_session, AsyncSessionLocal
@@ -24,6 +36,19 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 session_dependency = Annotated[AsyncSession, Depends(get_async_session)]
 
 logger = logging.getLogger(__name__)
+
+# Browser origins allowed to open the chat socket. Compared against the
+# WebSocket handshake's Origin header to stop other sites from opening a
+# socket with a stolen ticket.
+ALLOWED_ORIGINS = {
+    o.strip().rstrip("/") for o in settings.cors_origins.split(",") if o.strip()
+}
+
+# A socket that never sends anything is still a live connection and a live
+# user dict entry. Close idle sockets so abandoned tabs cannot pin memory.
+WS_IDLE_TIMEOUT_SECONDS = 90
+# Client-to-server frame budget, so one socket cannot flood the database.
+WS_MAX_FRAMES_PER_MINUTE = 120
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -68,15 +93,96 @@ async def _require_member(session: AsyncSession, conversation_id: int, user_id: 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     return member
 
-async def _conversation_out(session: AsyncSession, conv: Conversation, me_id: int):
-    """Builds the dict for one conversation row. conv.members (and each
+async def _member_ids(session: AsyncSession, conversation_id: int) -> list[int]:
+    return list(
+        (
+            await session.scalars(
+                select(ConversationMember.user_id).where(
+                    ConversationMember.conversation_id == conversation_id
+                )
+            )
+        ).all()
+    )
+
+SEND_BLOCKED_REASON = (
+    "Visibility or region settings do not match. "
+    "Both users must match before messages can be sent."
+)
+
+
+def _can_see(
+    viewer_region_ids: set[int], target: User, target_region_ids: set[int]
+) -> bool:
+    """Can the viewer discover the target under the target's visibility?"""
+    if target.visibility == VisibilityLevel.everyone:
+        return True
+    if target.visibility == VisibilityLevel.region:
+        return bool(viewer_region_ids & target_region_ids)
+    return False  # nobody: hidden from everyone
+
+
+def _users_aligned(
+    me: User, other: User, my_region_ids: set[int], other_region_ids: set[int]
+) -> bool:
+    """Both users must be able to see each other (same visibility/region match)."""
+    return _can_see(my_region_ids, other, other_region_ids) and _can_see(
+        other_region_ids, me, my_region_ids
+    )
+
+
+async def _region_ids_for_users(
+    session: AsyncSession, user_ids: list[int] | set[int]
+) -> dict[int, set[int]]:
+    ids = set(user_ids)
+    result: dict[int, set[int]] = {user_id: set() for user_id in ids}
+    if not ids:
+        return result
+    rows = await session.execute(
+        select(UserRegion.user_id, UserRegion.region_id).where(UserRegion.user_id.in_(ids))
+    )
+    for user_id, region_id in rows.all():
+        result[user_id].add(region_id)
+    return result
+
+
+def _conversation_payload(
+    conv: Conversation,
+    other: User,
+    last: Optional[Message],
+    unread: Optional[int],
+    other_last_read_at,
+    other_last_delivered_at,
+    can_send: bool = True,
+) -> tuple[ConversationOut, datetime]:
+    """One chat-list row plus the time used to sort the list."""
+    payload = ConversationOut(
+        id=conv.id,
+        type=conv.type,
+        other_user=ChatUserOut.model_validate(other),
+        last_message=MessageOut.model_validate(last) if last else None,
+        unread_count=unread or 0,
+        other_last_read_at=other_last_read_at,
+        other_last_delivered_at=other_last_delivered_at,
+        can_send=can_send,
+        send_block_reason=None if can_send else SEND_BLOCKED_REASON,
+    )
+    return payload, last.sent_at if last else conv.created_at
+
+
+async def _conversation_out(session: AsyncSession, conv: Optional[Conversation], me_id: int):
+    """Builds the dict for ONE conversation. conv.members (and each
     member's user) must already be loaded."""
     now = _now()
-    my_member = next(m for m in conv.members if m.user_id==me_id)
-    other = next((m.user for m in conv.members if m.user_id != me_id), None)
+    # The conversation can be gone between commit and reload (concurrent
+    # delete), and returning None here used to be a 500 from the response model.
+    if conv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    my_member = next((m for m in conv.members if m.user_id == me_id), None)
+    other_member = next((m for m in conv.members if m.user_id != me_id), None)
+    other = other_member.user if other_member else None
 
-    if other is None:
-        return None
+    if my_member is None or other is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     
     last = await session.scalar(
         select(Message)
@@ -95,14 +201,22 @@ async def _conversation_out(session: AsyncSession, conv: Conversation, me_id: in
         unread_stmt = unread_stmt.where(Message.sent_at > my_member.last_read_at)
     unread = await session.scalar(unread_stmt)
 
-    return {
-        "id": conv.id,
-        "type": conv.type,
-        "other_user": {"id": other.id, "username": other.username},
-        "last_message": last,
-        "unread_count": unread or 0,
-        "_sort_key": last.sent_at if last else conv.created_at
-    }
+    me = await session.get(User, me_id)
+    region_map = await _region_ids_for_users(session, [me_id, other.id])
+    can_send = bool(me) and _users_aligned(
+        me, other, region_map[me_id], region_map[other.id]
+    )
+
+    payload, _ = _conversation_payload(
+        conv,
+        other,
+        last,
+        unread,
+        other_member.last_read_at,
+        other_member.last_delivered_at,
+        can_send,
+    )
+    return payload
 
 async def _load_conversation(session: AsyncSession, conversation_id: int):
     stmt = (
@@ -129,22 +243,112 @@ async def list_conversations(
     session: session_dependency,
     current_user = Depends(IsAuthenticated()),
 ):
-    stmt = (
-        select(Conversation)
-        .join(ConversationMember, ConversationMember.conversation_id == Conversation.id)
-        .where(ConversationMember.user_id == current_user.id)
-        .options(selectinload(Conversation.members).selectinload(ConversationMember.user))
+    """The chat list in exactly three queries, no matter how many chats.
+
+    Before: one query for the conversations plus two per conversation
+    (last message + unread count), i.e. 2N+1 round trips.
+    """
+    me_id = current_user.id
+    cached = await cache.get_conversations(me_id)
+    if cached is not None:
+        return cached
+
+    now = _now()
+    me_member = aliased(ConversationMember)
+    other_member = aliased(ConversationMember)
+    other_user = aliased(User)
+
+    # 1. Conversations + the other participant + both receipt timestamps.
+    rows = (await session.execute(
+        select(
+            Conversation,
+            me_member.last_read_at,
+            other_member.last_read_at,
+            other_member.last_delivered_at,
+            other_user,
+        )
+        .join(me_member, and_(
+            me_member.conversation_id == Conversation.id,
+            me_member.user_id == me_id,
+        ))
+        .join(other_member, and_(
+            other_member.conversation_id == Conversation.id,
+            other_member.user_id != me_id,
+        ))
+        .join(other_user, other_user.id == other_member.user_id)
+    )).all()
+
+    if not rows:
+        return []
+
+    conv_ids = [row[0].id for row in rows]
+
+    # 2. The newest live message of every conversation, in one pass
+    # (window function: works on Postgres and SQLite alike).
+    ranked = (
+        select(
+            Message.id.label("message_id"),
+            func.row_number().over(
+                partition_by=Message.conversation_id,
+                order_by=(Message.sent_at.desc(), Message.id.desc()),
+            ).label("rn"),
+        )
+        .where(Message.conversation_id.in_(conv_ids), Message.expires_at > now)
+        .subquery()
     )
-    conversations = (await session.scalars(stmt)).all()
-    rows = []
+    last_messages = (await session.scalars(
+        select(Message)
+        .join(ranked, Message.id == ranked.c.message_id)
+        .where(ranked.c.rn == 1)
+    )).all()
+    last_by_conv = {m.conversation_id: m for m in last_messages}
 
-    for conv in conversations:
-        row = await _conversation_out(session, conv, current_user.id)
-        if row:
-            rows.append(row)
+    # 3. Unread counters, each conversation measured against its own last_read_at.
+    unread_member = aliased(ConversationMember)
+    unread_rows = (await session.execute(
+        select(Message.conversation_id, func.count(Message.id))
+        .join(unread_member, and_(
+            unread_member.conversation_id == Message.conversation_id,
+            unread_member.user_id == me_id,
+        ))
+        .where(
+            Message.conversation_id.in_(conv_ids),
+            Message.sender_id != me_id,
+            Message.expires_at > now,
+            or_(
+                unread_member.last_read_at.is_(None),
+                Message.sent_at > unread_member.last_read_at,
+            ),
+        )
+        .group_by(Message.conversation_id)
+    )).all()
+    unread_by_conv = dict(unread_rows)
 
-    rows.sort(key=lambda r: r["_sort_key"], reverse=True)
-    return rows
+    # Alignment (visibility/region match) for every row in one region query.
+    me_user = await session.get(User, me_id)
+    region_map = await _region_ids_for_users(
+        session, {me_id, *(row[4].id for row in rows)}
+    )
+    built = []
+    for conv, _my_read, other_read, other_delivered, other in rows:
+        can_send = bool(me_user) and _users_aligned(
+            me_user, other, region_map[me_id], region_map[other.id]
+        )
+        built.append(
+            _conversation_payload(
+                conv,
+                other,
+                last_by_conv.get(conv.id),
+                unread_by_conv.get(conv.id),
+                other_read,
+                other_delivered,
+                can_send,
+            )
+        )
+    built.sort(key=lambda item: item[1], reverse=True)
+    payload = [conversation for conversation, _ in built]
+    await cache.set_conversations(me_id, [c.model_dump(mode="json") for c in payload])
+    return payload
 
 @router.post("/conversations/direct", response_model=ConversationOut)
 async def open_direct_conversation(
@@ -179,6 +383,7 @@ async def open_direct_conversation(
         session.add(conv)
         await session.commit()
         existing_id = conv.id
+        await cache.invalidate_conversations([current_user.id, target.id])
 
     conv = await _load_conversation(session, existing_id)
     return await _conversation_out(session, conv, current_user.id)
@@ -203,7 +408,6 @@ async def get_messages(
         select(Message)
         .where(Message.conversation_id == conversation_id, Message.expires_at > _now())
         .order_by(Message.sent_at.desc())
-        .limit(500)
     )
 
     if before is not None:
@@ -216,18 +420,18 @@ async def get_messages(
         await cache.populate(
             conversation_id,
             [MessageOut.model_validate(r).model_dump(mode="json") for r in rows],
+            # A full window means the database may hold older messages.
+            has_more=len(rows) >= cache.CACHE_SIZE,
         )
         has_more = len(rows) > limit or len(rows) >= cache.CACHE_SIZE
     else:
         has_more = len(rows) > limit
-    # has_more = len(rows) > limit
-    page = list(reversed(rows[:limit]))
-    # newest_first = (await session.scalars(stmt)).all()
-    # return list(reversed(newest_first))  # oldest first for display
+
+    page = list(reversed(rows[:limit]))  # oldest first, for display
     return {
         "items": page,
         "has_more": has_more,
-        "next_cursor": page[0].id if has_more and page else None
+        "next_cursor": page[0].id if has_more and page else None,
     }
 
 
@@ -238,8 +442,24 @@ async def mark_read(
     current_user=Depends(IsAuthenticated()),
 ):
     member = await _require_member(session, conversation_id, current_user.id)
-    member.last_read_at = _now()
+    now = _now()
+    member.last_read_at = now
+    member.last_delivered_at = now  # reading a message means it arrived first
     await session.commit()
+
+    member_ids = await _member_ids(session, conversation_id)
+    await cache.invalidate_conversations(member_ids)
+    # Tell the other members (and the reader's other tabs), so the sender sees
+    # the blue tick without a reload.
+    await manager.send_to_users(
+        member_ids,
+        {
+            "type": "read",
+            "conversation_id": conversation_id,
+            "user_id": current_user.id,
+            "at": now.isoformat(),
+        },
+    )
 
 @router.get("/{conversation_id}/messages", response_model=CursorPage[MessageOut])
 async def list_messages(
@@ -266,87 +486,252 @@ async def list_messages(
 
 # ----------------------------- WebSocket -----------------------------------
 
-async def _user_from_token(token: str, session: AsyncSession):
+@router.post("/ws-ticket")
+async def create_chat_ticket(current_user=Depends(IsAuthenticated())):
+    """Trade a normal Bearer token for a 30-second, single-purpose socket ticket.
+
+    Browsers cannot set an Authorization header on a WebSocket, so the socket
+    needs *something* in the URL. A short-lived ticket means the long-lived
+    access token never ends up in URLs, proxy logs or the browser history.
+    """
+    return {
+        "ticket": create_ws_ticket(current_user.id),
+        "expires_in": WS_TICKET_EXPIRE_SECONDS,
+    }
+
+
+def _origin_allowed(origin: Optional[str]) -> bool:
+    if not origin:
+        return True  # non-browser client (no Origin header to check)
+    return origin.rstrip("/") in ALLOWED_ORIGINS
+
+
+async def _user_from_ticket(ticket: str, session: AsyncSession):
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(ticket, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.InvalidTokenError:
+        return None
+    if payload.get("scope") != WS_TICKET_SCOPE:
+        return None  # a normal access token is not a ticket
+    try:
         user_id = int(payload.get("sub"))
-    except (JWTError, TypeError, ValueError):
+    except (TypeError, ValueError):
         return None
     return await session.get(User, user_id)
 
 
-@router.websocket("/ws")
-async def chat_websocket(websocket: WebSocket, token: str = Query(...)):
-    # Browsers can't set an Authorization header on a WebSocket, so the JWT
-    # arrives as a query parameter and we verify it ourselves.
+async def _send_error(websocket: WebSocket, detail: str, client_id: Optional[str] = None) -> None:
+    payload = {"type": "error", "detail": detail}
+    if client_id:
+        payload["client_id"] = client_id
+    await websocket.send_json(payload)
+
+
+def _client_id(data: dict) -> Optional[str]:
+    """The sender's temporary id for optimistic UI; empty means absent."""
+    raw = data.get("client_id")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return raw.strip()[:64]
+
+
+async def _broadcast_typing(user_id: int, username: str, data: dict) -> None:
+    """Tell the other members that this user is typing. Nothing is stored."""
+    conversation_id = data.get("conversation_id")
+    if not isinstance(conversation_id, int) or conversation_id <= 0:
+        return
     async with AsyncSessionLocal() as session:
-        user = await _user_from_token(token, session)
+        member_ids = await _member_ids(session, conversation_id)
+    if user_id not in member_ids:
+        return
+    await manager.send_to_users(
+        [member_id for member_id in member_ids if member_id != user_id],
+        {
+            "type": "typing",
+            "conversation_id": conversation_id,
+            "user_id": user_id,
+            "username": username,
+        },
+    )
+
+
+async def _handle_message(user_id: int, data: dict, websocket: WebSocket) -> None:
+    """Save one chat message, push it to members and record delivery."""
+    client_id = _client_id(data)
+    conversation_id = data.get("conversation_id")
+    content = (data.get("content") or "").strip()[:4000]
+    if not content or not isinstance(conversation_id, int) or conversation_id <= 0:
+        await _send_error(websocket, "Message could not be sent", client_id)
+        return
+
+    save_started = time.perf_counter()
+    try:
+        async with AsyncSessionLocal() as session:
+            member_ids = await _member_ids(session, conversation_id)
+            if user_id not in member_ids:
+                await _send_error(websocket, "You are not in this conversation", client_id)
+                return
+
+            # Check the visibility/region alignment for EVERY message before
+            # saving, so a changed visibility or region blocks sending at once.
+            other_ids = [mid for mid in member_ids if mid != user_id]
+            if other_ids:
+                me = await session.get(User, user_id)
+                others = (
+                    await session.scalars(select(User).where(User.id.in_(other_ids)))
+                ).all()
+                region_map = await _region_ids_for_users(
+                    session, [user_id, *other_ids]
+                )
+                blocked = not me or any(
+                    not _users_aligned(
+                        me, other, region_map[user_id], region_map[other.id]
+                    )
+                    for other in others
+                )
+                if blocked:
+                    await _send_error(websocket, SEND_BLOCKED_REASON, client_id)
+                    return
+
+            now = _now()
+            message = Message(
+                conversation_id=conversation_id,
+                sender_id=user_id,
+                content=content,
+                sent_at=now,
+                expires_at=now + MESSAGE_TTL,
+            )
+            session.add(message)
+            await session.commit()
+            await session.refresh(message)
+            message_out = MessageOut.model_validate(message).model_dump(mode="json")
+    except Exception:
+        logger.exception(
+            "ws_message_save_failed", extra={"conversation_id": conversation_id}
+        )
+        await _send_error(websocket, "Message could not be sent", client_id)
+        return
+
+    logger.debug(
+        "ws_message_saved",
+        extra={
+            "conversation_id": conversation_id,
+            "duration_ms": elapsed_ms(save_started),
+        },
+    )
+    await cache.add_message(message_out)
+    # A new message changes the chat list of every member.
+    await cache.invalidate_conversations(member_ids)
+
+    out = {"type": "message", "client_id": client_id, "message": message_out}
+    # Send to everyone in the conversation, including the sender, so all of
+    # the sender's open tabs stay in sync.
+    reached = await manager.send_to_users(member_ids, out)
+
+    # A member with an open socket has received the message now. Offline
+    # members get the delivery mark when they mark it read.
+    delivered_users = [member_id for member_id in reached if member_id != user_id]
+    if not delivered_users:
+        return
+    delivered_at = _now()
+    async with AsyncSessionLocal() as session:
+        await session.execute(
+            update(ConversationMember)
+            .where(
+                ConversationMember.conversation_id == conversation_id,
+                ConversationMember.user_id.in_(delivered_users),
+            )
+            .values(last_delivered_at=delivered_at)
+        )
+        await session.commit()
+    await cache.invalidate_conversations(member_ids)
+    for member_id in delivered_users:
+        await manager.send_to_users(
+            member_ids,
+            {
+                "type": "delivered",
+                "conversation_id": conversation_id,
+                "user_id": member_id,
+                "at": delivered_at.isoformat(),
+            },
+        )
+
+
+@router.websocket("/ws")
+async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
+    # A socket is not an HTTP request, so it gets its own trace id. Every log
+    # line of this connection shares it.
+    request_id_var.set(f"ws-{uuid.uuid4().hex[:16]}")
+    connected_at = time.perf_counter()
+
+    # Only same-site pages may open the socket, and only with a fresh ticket.
+    if not _origin_allowed(websocket.headers.get("origin")):
+        logger.warning("ws_rejected", extra={"reason": "forbidden_origin"})
+        await websocket.accept()
+        await websocket.close(code=4403)  # forbidden origin
+        return
+
+    async with AsyncSessionLocal() as session:
+        user = await _user_from_ticket(ticket, session)
 
     if not user or not user.is_active:
+        logger.warning("ws_rejected", extra={"reason": "invalid_ticket"})
         await websocket.accept()
         await websocket.close(code=4401)  # custom code: "unauthorized", frontend won't retry
         return
 
     user_id = user.id
+    user_id_var.set(user_id)
     await manager.connect(user_id, websocket)
+    logger.info("ws_connected")
+
+    # Per-connection frame budget (a deque of timestamps, dropped with the socket).
+    frame_times: deque = deque()
+    frames_received = 0
 
     try:
         while True:
             try:
-                data = await websocket.receive_json()
+                data = await asyncio.wait_for(
+                    websocket.receive_json(), timeout=WS_IDLE_TIMEOUT_SECONDS
+                )
+            except asyncio.TimeoutError:
+                logger.info(
+                    "ws_idle_timeout", extra={"idle_seconds": WS_IDLE_TIMEOUT_SECONDS}
+                )
+                await websocket.close(code=1000)
+                break
             except ValueError:
-                continue  # ignore malformed (non-JSON) frames
+                data = None  # malformed frame: ignored, but still counted below
 
-            if not isinstance(data, dict) or data.get("type") != "message":
+            # Count every frame, valid or not. Otherwise a stream of garbage
+            # JSON kept a socket busy without ever reaching the frame budget.
+            frames_received += 1
+            now_frame = time.monotonic()
+            while frame_times and frame_times[0] < now_frame - 60:
+                frame_times.popleft()
+            if len(frame_times) >= WS_MAX_FRAMES_PER_MINUTE:
+                cid = _client_id(data) if isinstance(data, dict) else None
+                await _send_error(websocket, "You are sending messages too fast", cid)
                 continue
+            frame_times.append(now_frame)
 
-            conversation_id = data.get("conversation_id")
-            content = (data.get("content") or "").strip()[:4000]
-            if not content or not isinstance(conversation_id, int):
+            if not isinstance(data, dict):
                 continue
-
-            try:
-                async with AsyncSessionLocal() as session:
-                    member_ids = (
-                        await session.scalars(
-                            select(ConversationMember.user_id).where(
-                                ConversationMember.conversation_id == conversation_id
-                            )
-                        )
-                    ).all()
-
-                    if user_id not in member_ids:
-                        await websocket.send_json(
-                            {"type": "error", "detail": "You are not in this conversation"}
-                        )
-                        continue
-
-                    now = _now()
-                    message = Message(
-                        conversation_id=conversation_id,
-                        sender_id=user_id,
-                        content=content,
-                        sent_at=now,
-                        expires_at=now + MESSAGE_TTL,
-                    )
-                    session.add(message)
-                    await session.commit()
-                    await session.refresh(message)
-                    out = {
-                        "type": "message",
-                        "message": MessageOut.model_validate(message).model_dump(mode="json"),
-                    }
-            except Exception:
-                logger.exception("Failed to save chat message")
-                await websocket.send_json({"type": "error", "detail": "Message could not be sent"})
-                continue
-            await cache.add_message(out["message"])
-            # Send to everyone in the conversation, including the sender, so all
-            # of the sender's open tabs stay in sync.
-            for member_id in member_ids:
-                await manager.send_to_user(member_id, out)
+            frame_type = data.get("type")
+            if frame_type == "typing":
+                await _broadcast_typing(user_id, user.username, data)
+            elif frame_type == "message":
+                await _handle_message(user_id, data, websocket)
 
     except WebSocketDisconnect:
         pass
     finally:
         manager.disconnect(user_id, websocket)
+        logger.info(
+            "ws_disconnected",
+            extra={
+                "seconds": round(time.perf_counter() - connected_at, 2),
+                "frames": frames_received,
+            },
+        )
