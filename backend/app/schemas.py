@@ -18,6 +18,11 @@ class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class UserListOut(UserOut):
+    groups: List[str] = Field(default_factory=list)
+    permissions: List[str] = Field(default_factory=list)
+
+
 class UserLogin(BaseModel):
     username: str
     password: str

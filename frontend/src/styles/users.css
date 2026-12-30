@@ -326,6 +326,34 @@
   max-width: 200px;
 }
 
+/* Groups / Permissions columns */
+.users-td-tags {
+  max-width: 260px;
+}
+
+.users-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.users-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sidebar-active-bg);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.users-td-muted {
+  color: var(--text-muted);
+}
+
 /* Date column */
 .users-td-date {
   font-size: 13px;

@@ -14,17 +14,6 @@ import ConversationList from "../components/chat/ConversationList";
 import ChatWindow from "../components/chat/ChatWindow";
 import { readChatLists, saveChatLists } from "../components/chat/chatCache";
 
-// userId was never saved by the login flow.
-function getMyIdFromToken() {
-  try {
-    const token = localStorage.getItem("access_token");
-    const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    return Number(JSON.parse(atob(base64)).sub);
-  } catch {
-    return NaN;
-  }
-}
-
 // How long a loaded thread is trusted before clicking it again re-fetches.
 // Without this every conversation click cost a fresh round trip.
 const MESSAGE_REFRESH_MS = 30 * 1000;
@@ -75,7 +64,7 @@ function laterOf(a, b) {
 
 export default function Chat() {
   const { userId } = useAuth();
-  const myId = Number(userId) || getMyIdFromToken();
+  const myId = Number(userId) || 0;
 
   const cachedLists = readChatLists(myId);
   const [conversations, setConversations] = useState(cachedLists?.conversations ?? []);

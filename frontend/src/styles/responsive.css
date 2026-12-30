@@ -196,8 +196,10 @@
   }
 
   .users-table th:nth-child(4),
-  .users-table td:nth-child(4) {
-    display: none; /* Hide date on very narrow phones to preserve spacing */
+  .users-table td:nth-child(4),
+  .users-table th:nth-child(5),
+  .users-table td:nth-child(5) {
+    display: none; /* Hide groups/permissions on very narrow phones; table scrolls */
   }
 
   .topbar-brand {

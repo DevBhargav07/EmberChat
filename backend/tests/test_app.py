@@ -124,6 +124,20 @@ def test_profile_returns_id_and_direct_permissions(client):
     assert isinstance(profile["permissions"], list)
 
 
+def test_user_list_includes_groups_and_permissions(client):
+    _, admin = new_user(client)
+    promote_to_superuser(admin["user_id"])
+    _, member = new_user(client)
+    response = client.get("/users/", headers=auth_headers(admin["access_token"]))
+    assert response.status_code == 200
+    rows = {row["id"]: row for row in response.json()}
+    assert member["user_id"] in rows
+    assert rows[member["user_id"]]["groups"] == []
+    assert rows[member["user_id"]]["permissions"] == []
+    assert isinstance(rows[admin["user_id"]]["groups"], list)
+    assert isinstance(rows[admin["user_id"]]["permissions"], list)
+
+
 def test_login_lockout_after_repeated_failures(client):
     credentials, _ = new_user(client)
     bad = {"username": credentials["email"], "password": "wrong-password"}

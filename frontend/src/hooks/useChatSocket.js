@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BASE_URL } from "../api/axios";
 import api from "../api/axios";
+import { getToken } from "../auth/authStore";
 
 // Automatic retries stop after this many failures. The user can press
 // Reconnect, and the browser's "online" event starts a fresh round.
@@ -65,7 +66,7 @@ export function useChatSocket(onMessage) {
     const connect = async () => {
       if (stopped) return;
       clearTimer();
-      const token = localStorage.getItem("access_token");
+      const token = getToken();
       if (!token) {
         setStatus("offline");
         return;

@@ -23,6 +23,7 @@ from app.schemas import (
     UpdateUserBasic,
     UpdateUserGroups,
     UserDetailOut,
+    UserListOut,
     UserOut,
 )
 
@@ -95,15 +96,39 @@ async def get_my_profile(
     }
 
 
-@router.get("/", response_model=list[UserOut])
+@router.get("/", response_model=list[UserListOut])
 async def get_users(
     session: session_dependency,
     # The page is gated on view_users in the UI; enforce it here too so any
     # authenticated account cannot list every user's email address.
     _: User = Depends(require_permission_("view_users")),
 ):
-    result = await session.scalars(select(User).order_by(User.id).limit(100))
-    return result.all()
+    users = (
+        await session.scalars(
+            select(User)
+            .options(
+                selectinload(User.groups).selectinload(Group.permissions),
+                selectinload(User.permissions),
+            )
+            .order_by(User.id)
+            .limit(100)
+        )
+    ).all()
+    return [
+        {
+            "id": user.id,
+            "email": user.email,
+            "username": user.username,
+            "created_at": user.created_at,
+            "is_superuser": user.is_superuser,
+            "groups": [g.name for g in user.groups],
+            "permissions": sorted(
+                {p.codename for g in user.groups for p in g.permissions}
+                | {p.codename for p in user.permissions}
+            ),
+        }
+        for user in users
+    ]
 
 
 # -------------------------------- Groups --------------------------------

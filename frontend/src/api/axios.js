@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getToken, clearAuth } from "../auth/authStore";
 
 // 👉 CHANGE THIS to your FastAPI backend's base URL
 export const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
@@ -15,7 +16,7 @@ const api = axios.create({
 
 // ---- Attach the access token to every outgoing request ----
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("access_token");
+  const token = getToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -36,9 +37,7 @@ api.interceptors.response.use(
 
     if (status === 401 && !isAuthCall && !redirecting) {
       redirecting = true;
-      ["access_token", "refresh_token", "username", "user_id", "permissions", "groups", "is_superuser"].forEach(
-        (key) => localStorage.removeItem(key)
-      );
+      clearAuth();
       if (!window.location.pathname.startsWith("/login")) {
         window.location.assign("/login");
       }

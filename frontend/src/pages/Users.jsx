@@ -44,7 +44,9 @@ export default function Users() {
     return users.filter(
       (u) =>
         u.username?.toLowerCase().includes(term) ||
-        u.email?.toLowerCase().includes(term)
+        u.email?.toLowerCase().includes(term) ||
+        u.groups?.some((g) => g.toLowerCase().includes(term)) ||
+        u.permissions?.some((p) => p.toLowerCase().includes(term))
     );
   }, [users, searchTerm]);
 
@@ -98,6 +100,8 @@ export default function Users() {
                 <th>Username</th>
                 <th>Email</th>
                 <th>Role</th>
+                <th>Groups</th>
+                <th>Permissions</th>
                 <th>Joined</th>
               </tr>
             </thead>
@@ -125,6 +129,28 @@ export default function Users() {
                       </span>
                     ) : (
                       <span className="role-badge role-member">Member</span>
+                    )}
+                  </td>
+                  <td className="users-td-tags">
+                    {u.groups?.length ? (
+                      <div className="users-tags">
+                        {u.groups.map((g) => (
+                          <span key={g} className="users-tag">{g}</span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="users-td-muted">—</span>
+                    )}
+                  </td>
+                  <td className="users-td-tags">
+                    {u.permissions?.length ? (
+                      <div className="users-tags">
+                        {u.permissions.map((p) => (
+                          <span key={p} className="users-tag">{p}</span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="users-td-muted">—</span>
                     )}
                   </td>
                   <td className="users-td-date">
