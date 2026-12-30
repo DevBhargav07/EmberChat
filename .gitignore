@@ -30,6 +30,13 @@ build/
 .env.local
 .env.*.local
 
+#---- Log files -----------
+logs/
+
+# --- dummy script files ----------------------------
+scripts/
+
+
 # ---- Logs ----
 npm-debug.log*
 yarn-debug.log*
