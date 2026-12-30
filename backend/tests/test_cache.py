@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 import fakeredis.aioredis
 import pytest
+from redis.asyncio import Redis
 
 from app import cache
 from app.config import settings
@@ -37,29 +38,27 @@ async def redis_cache():
     """
     original = cache._redis
     cache._paused_until = 0.0
-    created = None
 
-    if LIVE_REDIS and original is not None:
-        client = original
-        await client.flushdb()
+    if LIVE_REDIS:
+        # pytest-anyio gives every test a new event loop. A fresh client per
+        # test means no pooled socket from another loop (the app's lifespan
+        # ping uses the module client in TestClient's loop) is reused here.
+        created = Redis.from_url(settings.redis_url, decode_responses=True)
     else:
         created = fakeredis.aioredis.FakeRedis(decode_responses=True)
-        cache._redis = created
-        client = created
+    cache._redis = created
+    client = created
 
     try:
+        await client.flushdb()
         yield client
     finally:
         cache._paused_until = 0.0
-        if created is not None:
-            cache._redis = original
-            await created.aclose()
-        else:
+        cache._redis = original
+        if LIVE_REDIS:
             await client.flushdb()
-            # pytest-anyio gives every test a new event loop. A pooled socket
-            # made here cannot be reused there, so drop them before the loop
-            # closes (fakeredis never hits this).
             await client.connection_pool.disconnect()
+        await created.aclose()
 
 
 def message(message_id: int, conversation_id: int = 1, seconds_left: int = 3600) -> dict:
