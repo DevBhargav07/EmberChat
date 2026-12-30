@@ -3,7 +3,7 @@ import os
 import ssl
 import time
 import uuid
-from urllib import urlparse
+from urllib.parse import urlparse
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
