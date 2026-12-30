@@ -21,7 +21,7 @@ from app.auth import auth
 from app.auth.permissions import ensure_crud_permissions, ensure_default_groups
 from app.chat_manager import purge_expired_messages
 from app.config import settings
-from app.database import Base, engine
+from app.database import engine
 from app.logging_config import RequestLoggingMiddleware, elapsed_ms, setup_logging
 from app.middleware import SecurityHeadersMiddleware
 from app.routers import chat, messaging, users
