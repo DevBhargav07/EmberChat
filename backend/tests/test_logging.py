@@ -3,6 +3,7 @@
 import json
 import logging
 
+from app.config import settings
 from app.logging_config import JsonFormatter, TextFormatter, request_id_var, user_id_var
 from test_app import auth_headers, new_user
 
@@ -102,3 +103,45 @@ def test_request_without_sql_reports_zero_queries(client, caplog):
     assert entries
     assert entries[-1].sql_queries == 0
     assert entries[-1].sql_ms == 0
+
+
+def test_many_sql_queries_log_http_request_at_warning(client, caplog, monkeypatch):
+    """A request at or above SQL_QUERY_WARN_COUNT logs http_request at WARNING."""
+    caplog.set_level(logging.INFO, logger="app.http")
+    _, session = new_user(client)  # registered and logged in before capture
+    monkeypatch.setattr(settings, "sql_query_warn_count", 2)
+
+    caplog.clear()
+    response = client.get("/users/me", headers=auth_headers(session["access_token"]))
+    assert response.status_code == 200
+
+    entries = [
+        record
+        for record in caplog.records
+        if record.name == "app.http" and record.getMessage() == "http_request"
+    ]
+    assert entries
+    entry = entries[-1]
+    assert entry.levelno == logging.WARNING
+    assert entry.sql_queries >= 2
+    assert entry.duration_ms < settings.slow_request_ms
+
+
+def test_few_sql_queries_log_http_request_at_info(client, caplog, monkeypatch):
+    """A request below SQL_QUERY_WARN_COUNT stays at INFO."""
+    caplog.set_level(logging.INFO, logger="app.http")
+    _, session = new_user(client)
+    monkeypatch.setattr(settings, "sql_query_warn_count", 100)
+
+    caplog.clear()
+    response = client.get("/users/me", headers=auth_headers(session["access_token"]))
+    assert response.status_code == 200
+
+    entries = [
+        record
+        for record in caplog.records
+        if record.name == "app.http" and record.getMessage() == "http_request"
+    ]
+    assert entries
+    assert entries[-1].levelno == logging.INFO
+    assert entries[-1].sql_queries < 100

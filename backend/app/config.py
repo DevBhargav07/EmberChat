@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     log_sql: bool = False  # log every SQL statement at INFO (no parameters)
     slow_query_ms: float = 200
     slow_request_ms: float = 1000
+    sql_query_warn_count: int = 10  # requests at or above this count log a warning
 
     @field_validator("secret_key")
     @classmethod

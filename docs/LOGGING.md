@@ -43,6 +43,7 @@ All of these are environment variables, read through `backend/app/config.py`:
 | `LOG_LEVEL` | `INFO` | Smallest level that is written. Use `DEBUG` while you look for a problem, `WARNING` in a very busy or quiet setup. |
 | `LOG_FORMAT` | `json` | `json` for log collectors. `text` for a person reading a terminal. |
 | `SLOW_REQUEST_MS` | `1000` | A request slower than this logs `http_request` at `WARNING` instead of `INFO`. |
+| `SQL_QUERY_WARN_COUNT` | `10` | A request that runs this many SQL statements or more logs `http_request` at `WARNING` instead of `INFO`. Use it to find N+1 requests. |
 | `SLOW_QUERY_MS` | `200` | A SQL statement at or above this time logs `slow_query` at `WARNING`. |
 | `LOG_SQL` | `0` (off) | Set to `1` to log every SQL statement as `sql_query` at `INFO`. |
 
@@ -52,7 +53,7 @@ The SQL log never includes the query parameters. Parameters can hold password ha
 
 | Message | Logger | Level | Written when | Extra fields |
 | --- | --- | --- | --- | --- |
-| `http_request` | `app.http` | `INFO`, or `WARNING` when status is 500+ or the request is slow | End of every HTTP request | `method`, `path`, `client_ip`, `status`, `duration_ms`, `sql_queries`, `sql_ms` |
+| `http_request` | `app.http` | `INFO`, or `WARNING` when status is 500+, the request is slow, or `sql_queries` is at or above `SQL_QUERY_WARN_COUNT` | End of every HTTP request | `method`, `path`, `client_ip`, `status`, `duration_ms`, `sql_queries`, `sql_ms` |
 | `http_request_failed` | `app.http` | `ERROR` | A handler raised an exception | same fields as `http_request`, plus `error` |
 | `slow_query` | `app.sql` | `WARNING` | A SQL statement took at least `SLOW_QUERY_MS` | `duration_ms`, `sql` |
 | `sql_query` | `app.sql` | `INFO` | Every statement, only when `LOG_SQL=1` | `duration_ms`, `sql` |
@@ -108,7 +109,10 @@ To find slow requests and N+1 requests from a JSON log stream:
 jq -s 'map(select(.message == "http_request" and .duration_ms >= 500)) | sort_by(.duration_ms) | reverse' app.log
 
 # Requests that ran many SQL statements: likely an N+1 loop
-jq 'select(.message == "http_request" and .sql_queries > 10)' app.log
+jq 'select(.message == "http_request" and .sql_queries >= 10)' app.log
+
+# Requests that the server already flagged for many queries
+jq 'select(.message == "http_request" and .level == "WARNING")' app.log
 
 # Requests where SQL took most of the time
 jq 'select(.message == "http_request" and .duration_ms > 0 and (.sql_ms / .duration_ms) > 0.7)' app.log
@@ -141,7 +145,7 @@ Set the same log settings on every instance. If the collector expects a timestam
 - Use `logger.info("event_name", extra={...})` with a short, stable event name in `message`. Do not build the message with an f-string: the changing values must be separate fields.
 - Never log tokens, passwords, `SECRET_KEY`, WebSocket tickets or query parameters. Emails and message text are user data: log the `user_id` and the `conversation_id` instead.
 - Log an event once, at the place where it happens. The request middleware already logs the status and duration of every HTTP request, so a route does not need its own "request finished" line.
-- Use `WARNING` for things an operator must look at (failed login bursts, rate limits, slow queries, slow requests). Use `ERROR` / `logger.exception` for failures that break an action.
+- Use `WARNING` for things an operator must look at (failed login bursts, rate limits, slow queries, slow requests, requests with many queries). Use `ERROR` / `logger.exception` for failures that break an action.
 - Use `DEBUG` for high-volume timing detail (cache hits, each saved message).
 - Time code with `elapsed_ms(started)` from `app.logging_config` after `started = time.perf_counter()`, so every `duration_ms` value has the same unit and rounding.
 

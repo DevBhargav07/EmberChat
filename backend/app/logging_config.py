@@ -12,6 +12,7 @@ Settings come from app.config.settings (environment variables):
     LOG_SQL          "1" logs every SQL statement at INFO (never parameters)
     SLOW_QUERY_MS    queries at or above this time log a warning (default 200)
     SLOW_REQUEST_MS  requests at or above this time log a warning (default 1000)
+    SQL_QUERY_WARN_COUNT  requests at or above this query count log a warning (default 10)
 """
 
 from __future__ import annotations
@@ -200,7 +201,9 @@ class RequestLoggingMiddleware:
             timing = timing_fields()
             level = (
                 logging.WARNING
-                if status_code >= 500 or timing["duration_ms"] >= settings.slow_request_ms
+                if status_code >= 500
+                or timing["duration_ms"] >= settings.slow_request_ms
+                or timing["sql_queries"] >= settings.sql_query_warn_count
                 else logging.INFO
             )
             logger.log(

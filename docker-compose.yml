@@ -47,6 +47,7 @@ services:
       LOG_FORMAT: json
       SLOW_QUERY_MS: "200"
       SLOW_REQUEST_MS: "1000"
+      SQL_QUERY_WARN_COUNT: "10"
     depends_on:
       db:
         condition: service_healthy
