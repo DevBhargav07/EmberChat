@@ -13,6 +13,8 @@ from app.request_context import request_stats_var
 query_logger = logging.getLogger("app.sql")
 
 ssl_context = ssl.create_default_context()
+ssl_context.check_hostname = False
+ssl_context.verify_mode = ssl.CERT_NONE
 
 class Base(DeclarativeBase):
     pass
