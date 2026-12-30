@@ -1,5 +1,6 @@
 import logging
 import os
+import ssl
 import time
 import uuid
 from sqlalchemy import event
@@ -10,6 +11,8 @@ from app.config import settings
 from app.request_context import request_stats_var
 
 query_logger = logging.getLogger("app.sql")
+
+ssl_context = ssl.create_default_context()
 
 class Base(DeclarativeBase):
     pass
@@ -24,6 +27,7 @@ if settings.database_url.startswith("postgresql+asyncpg"):
         "statement_cache_size": 0,
         "prepared_statement_cache_size": 0,
         "prepared_statement_name_func": lambda: f"__asyncpg_{uuid.uuid4()}__",
+        "ssl": ssl_context
     }
 else:
     _connect_args = {}
