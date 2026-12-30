@@ -61,6 +61,9 @@ jobs:
       - name: Dependency vulnerability audit (pip-audit)
         run: pip-audit -r ../requirements.txt --progress-spinner off
 
+      - name: Apply SQLite migrations
+        run: alembic upgrade head
+
       - name: Tests (pytest)
         run: pytest -q
 
@@ -103,6 +106,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
+
+      - name: Apply SQLite migrations
+        run: alembic upgrade head
 
       - name: Cache tests against real Redis
         run: pytest -q tests/test_cache.py
@@ -150,7 +156,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
-      - name: Apply migrations
+      - name: Apply SQLite migrations
         run: alembic upgrade head
 
       - name: Tests against Postgres

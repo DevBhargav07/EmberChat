@@ -114,54 +114,29 @@ async def ensure_crud_permissions(session: AsyncSession) -> None:
         if mapper.class_.__tablename__ not in system_tables
     ]
 
+    wanted: dict[str, tuple[str, str]] = {}  # codename -> (model_name, name)
     for model in models:
         table_name = model.__tablename__
         for action in ("view", "add", "change", "delete"):
-            codename = f"{action}_{table_name}"
-            exists = await session.scalar(select(Permission).where(Permission.codename == codename))
-            if not exists:
-                session.add(
-                    Permission(
-                        model_name=table_name,
-                        codename=codename,
-                        name=f"Can {action} {table_name}",
-                    )
-                )
+            wanted[f"{action}_{table_name}"] = (table_name, f"Can {action} {table_name}")
 
     # Permissions the code checks explicitly but that are not CRUD on a model.
     # Without this row, start_chat could never be granted to a normal account.
-    for codename, model_name, name in (("start_chat", "chat", "Can start new conversations"),):
-        exists = await session.scalar(select(Permission).where(Permission.codename == codename))
-        if not exists:
-            session.add(Permission(model_name=model_name, codename=codename, name=name))
+    wanted["start_chat"] = ("chat", "Can start new conversations")
 
-    await session.commit()  # commit once, outside the loops
+    # One query for everything that already exists, instead of one per codename.
+    existing = set(await session.scalars(select(Permission.codename)))
+    missing = [
+        Permission(model_name=model_name, codename=codename, name=name)
+        for codename, (model_name, name) in wanted.items()
+        if codename not in existing
+    ]
+    if missing:
+        session.add_all(missing)
+        await session.commit()
 
 
 # ---------------------------- Default groups ----------------------------
-
-
-async def _get_or_create_group(session: AsyncSession, name: str) -> Group:
-    group = await session.scalar(select(Group).where(Group.name == name))
-    if group is None:
-        group = Group(name=name)
-        session.add(group)
-        await session.flush()
-    return group
-
-
-async def _grant_missing_permissions(
-    session: AsyncSession, group: Group, permissions: list[Permission]
-) -> None:
-    """Add only the grants the group does not have yet (one query, not N)."""
-    existing = set(
-        await session.scalars(
-            select(GroupPermission.permission_id).where(GroupPermission.group_id == group.id)
-        )
-    )
-    for perm in permissions:
-        if perm.id not in existing:
-            session.add(GroupPermission(group_id=group.id, permission_id=perm.id))
 
 
 # Real-world role groups. Each entry maps a group name to either "all"
@@ -219,14 +194,27 @@ async def ensure_default_groups(session: AsyncSession) -> None:
     """
     all_permissions = list(await session.scalars(select(Permission)))
 
-    admin_group = await _get_or_create_group(session, "Admin")
+    # Load all groups and all grants once, then compare in Python.
+    groups = {g.name: g for g in await session.scalars(select(Group))}
+    new_groups = [Group(name=name) for name in DEFAULT_GROUPS if name not in groups]
+    if new_groups:
+        session.add_all(new_groups)
+        await session.flush()  # assigns the ids
+        groups.update({g.name: g for g in new_groups})
+
+    rows = await session.execute(select(GroupPermission.group_id, GroupPermission.permission_id))
+    granted = {(row.group_id, row.permission_id) for row in rows}
+
     for name in DEFAULT_GROUPS:
-        group = await _get_or_create_group(session, name)
-        await _grant_missing_permissions(
-            session, group, _group_permissions(name, all_permissions)
+        group = groups[name]
+        session.add_all(
+            GroupPermission(group_id=group.id, permission_id=perm.id)
+            for perm in _group_permissions(name, all_permissions)
+            if (group.id, perm.id) not in granted
         )
 
     await session.commit()
+    admin_group = groups["Admin"]
 
     first_superuser = await session.scalar(
         select(User).where(User.is_superuser.is_(True)).order_by(User.id.asc())
