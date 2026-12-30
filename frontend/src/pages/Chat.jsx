@@ -371,6 +371,12 @@ export default function Chat() {
         );
         return;
       }
+      if (event.type === "visibility_changed") {
+        // Someone in a chat changed visibility or regions: refresh can_send
+        // so the match notice and the send button update at once.
+        refreshConversations();
+        return;
+      }
       if (event.type !== "message") return;
 
       const msg = event.message;

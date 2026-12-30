@@ -11,6 +11,7 @@ from typing_extensions import Annotated
 
 from app import cache
 from app.auth.permissions import IsAuthenticated
+from app.chat_manager import manager
 from app.database import get_async_session
 from app.models import ConversationMember, Region, User, VisibilityLevel
 from app.schemas import HealthResponse, MyVisibilityOut, RegionOut, VisibilityUpdate
@@ -127,6 +128,13 @@ async def update_my_visibility(
         ).all()
         affected_users.update(partner_ids)
     await cache.invalidate_conversations(affected_users)
+
+    # Tell every affected open chat right away, so the send button and the
+    # match notice update without waiting for the next refresh.
+    await manager.send_to_users(
+        affected_users,
+        {"type": "visibility_changed", "user_id": user.id},
+    )
 
     return {"visibility": user.visibility.value, "regions": user.regions}
 

@@ -13,6 +13,7 @@ import {
   Info,
 } from "lucide-react";
 import { getRegions, getMyVisibility, updateMyVisibility } from "../api/auth";
+import { clearChatLists } from "../components/chat/chatCache";
 
 export default function VisibilitySettings() {
   const [regions, setRegions] = useState([]);
@@ -112,6 +113,9 @@ export default function VisibilitySettings() {
       setVisibility(updatedVis);
       setSelectedRegionIds(updatedRegions);
       setInitialData({ visibility: updatedVis, regionIds: updatedRegions });
+      // The chat list stores can_send, so drop the cached copy. The next chat
+      // open then loads the new match state at once.
+      clearChatLists();
       toast.success("Visibility preferences saved successfully!");
     } catch (error) {
       toast.error(error.response?.data?.detail || "Failed to update visibility preferences");

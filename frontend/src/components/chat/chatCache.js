@@ -17,6 +17,13 @@ export function readChatLists(userId) {
   };
 }
 
+export function clearChatLists() {
+  ownerId = null;
+  loadedAt = 0;
+  conversations = [];
+  people = [];
+}
+
 export function saveChatLists(userId, patch) {
   if (!userId) return;
   if (ownerId !== userId) {

@@ -1,6 +1,15 @@
 """Checks for typing, delivery and read receipts over the chat socket."""
 
-from test_app import auth_headers, make_visible, new_user, promote_to_superuser
+import uuid
+
+from test_app import auth_headers, make_visible, new_user, promote_to_superuser, run_sql
+
+
+def _region_id(client, token) -> int:
+    name = f"Test Region {uuid.uuid4().hex[:8]}"
+    run_sql("INSERT INTO regions (name) VALUES (:name)", name=name)
+    regions = client.get("/chat/regions", headers=auth_headers(token)).json()
+    return next(region["id"] for region in regions if region["name"] == name)
 
 
 def _direct_chat(client):
@@ -129,19 +138,25 @@ def test_offline_recipient_is_not_marked_delivered_until_read(client):
     assert convo["other_last_read_at"] is not None
 
 
-def test_message_is_blocked_when_visibility_no_longer_matches(client):
+def test_message_is_blocked_when_regions_no_longer_match(client):
     alice, bob, conversation_id = _direct_chat(client)
+
+    europe = _region_id(client, alice["access_token"])
+    asia = _region_id(client, alice["access_token"])
+    make_visible(client, alice, visibility="region", region_ids=[europe])
+    make_visible(client, bob, visibility="region", region_ids=[europe])
 
     convo = _conversation(client, alice["access_token"], conversation_id)
     assert convo["can_send"] is True
     assert convo["send_block_reason"] is None
 
-    # Bob hides his profile: the two users no longer match.
-    make_visible(client, bob, visibility="nobody")
+    # Bob moves to a different region: the two users no longer match.
+    make_visible(client, bob, visibility="region", region_ids=[asia])
 
     convo = _conversation(client, alice["access_token"], conversation_id)
     assert convo["can_send"] is False
     assert convo["send_block_reason"]
+    assert "region" in convo["send_block_reason"].lower()
 
     with client.websocket_connect(
         f"/chat/ws?ticket={_ws_ticket(client, alice['access_token'])}"
@@ -166,6 +181,52 @@ def test_message_is_blocked_when_visibility_no_longer_matches(client):
     )
     assert page.status_code == 200
     assert page.json()["items"] == []
+
+
+def test_everyone_user_can_send_to_regional_user(client):
+    alice, bob, conversation_id = _direct_chat(client)
+
+    europe = _region_id(client, alice["access_token"])
+    # alice stays public (everyone), bob becomes regional.
+    make_visible(client, bob, visibility="region", region_ids=[europe])
+
+    # alice can discover bob even without a shared region.
+    people = client.get("/chat/users", headers=auth_headers(alice["access_token"])).json()
+    assert any(person["id"] == bob["user_id"] for person in people)
+
+    alice_convo = _conversation(client, alice["access_token"], conversation_id)
+    bob_convo = _conversation(client, bob["access_token"], conversation_id)
+    assert alice_convo["can_send"] is True
+    assert bob_convo["can_send"] is True
+
+    with client.websocket_connect(
+        f"/chat/ws?ticket={_ws_ticket(client, alice['access_token'])}"
+    ) as alice_ws:
+        alice_ws.send_json(
+            {
+                "type": "message",
+                "conversation_id": conversation_id,
+                "content": "hello regional",
+                "client_id": "public-1",
+            }
+        )
+        event = alice_ws.receive_json()
+        assert event["type"] == "message"
+        assert event["message"]["content"] == "hello regional"
+
+
+def test_hidden_user_blocks_regional_partner(client):
+    alice, bob, conversation_id = _direct_chat(client)
+
+    europe = _region_id(client, alice["access_token"])
+    make_visible(client, alice, visibility="region", region_ids=[europe])
+    make_visible(client, bob, visibility="region", region_ids=[europe])
+    make_visible(client, bob, visibility="nobody")
+
+    convo = _conversation(client, alice["access_token"], conversation_id)
+    assert convo["can_send"] is False
+    assert convo["send_block_reason"]
+    assert "hidden" in convo["send_block_reason"].lower()
 
 
 def test_failed_message_echoes_client_id(client):
