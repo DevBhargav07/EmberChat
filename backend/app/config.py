@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     # Logging and timing. See app/logging_config.py and docs/LOGGING.md.
     log_level: str = "INFO"
     log_format: str = "json"  # "json" for collectors, "text" for a terminal
+    log_console_level: str = "INFO"  # what the terminal shows; files use log_level
+    log_to_file: bool = True
+    log_dir: str = "logs"  # relative paths are inside backend/
+    log_file_max_mb: int = 10  # a file rotates when it reaches this size
+    log_backup_count: int = 5  # old files kept per log
     log_sql: bool = False  # log every SQL statement at INFO (no parameters)
     slow_query_ms: float = 200
     slow_request_ms: float = 1000
