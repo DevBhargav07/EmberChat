@@ -24,7 +24,6 @@ from app.database import Base, engine
 from app.logging_config import RequestLoggingMiddleware, elapsed_ms, setup_logging
 from app.middleware import SecurityHeadersMiddleware
 from app.routers import chat, messaging, users
-from app.schema import missing_schema_parts
 
 setup_logging()
 
@@ -46,14 +45,6 @@ async def lifespan(app: FastAPI):
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-        missing = await conn.run_sync(missing_schema_parts, Base.metadata)
-    if missing:
-        detail = ", ".join(sorted(missing))
-        logger.error("schema_outdated", extra={"missing": detail})
-        raise RuntimeError(
-            f"Database schema is out of date; missing: {detail}. "
-            "Run 'alembic upgrade head' from the backend folder, then start the app again."
-        )
 
     from app.database import AsyncSessionLocal
     async with AsyncSessionLocal() as session:

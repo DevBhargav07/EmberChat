@@ -143,25 +143,10 @@ Or with uv:
 uv sync
 ```
 
-Apply the database migrations. Run this after every code update that adds a migration:
-
-```bash
-alembic upgrade head
-```
-
 Run the backend server:
 
 ```bash
 uvicorn app.main:app --reload
-```
-
-The backend checks its tables and columns on startup. If the database is behind the code, it stops with an error that names the missing parts and tells you to run `alembic upgrade head`.
-
-If the database was first created by the app (`create_all`) before Alembic was used, there is no `alembic_version` table yet and `alembic upgrade head` fails because the tables already exist. In that one case, mark the old schema first, then upgrade:
-
-```bash
-alembic stamp f4c2a9b1d3e7
-alembic upgrade head
 ```
 
 The API will be available at:
