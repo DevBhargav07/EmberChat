@@ -88,8 +88,17 @@ A user has permission `X` when the user is a superuser, **or** has a direct `use
   - `role`: `member` by default.
   - `joined_at`: when the user joined.
   - `last_read_at`: nullable. The unread count is the number of live messages from other people sent after this time. A null value means "never read", so every message counts.
+  - `last_delivered_at`: nullable. The time this member's open app last received a message. An online recipient gets it set when the message is pushed; an offline recipient gets it set when they mark the chat read.
 
 Opening a direct chat twice returns the same conversation: the code searches for a `direct` conversation that has both users as members.
+
+### Delivery and read receipts
+
+- **Sent:** the server saved the message. The sender sees the message at once with a clock icon. When the server confirms, the clock becomes one tick and the time is the server time.
+- **Received:** the recipient's open chat socket got the message. The server sets `last_delivered_at` and sends a `delivered` event. The sender sees a double tick labelled "Received".
+- **Seen:** the recipient marked the chat read (`POST /chat/conversations/{id}/read`). The server sets `last_read_at` and `last_delivered_at` and sends a `read` event. The sender sees a blue double tick labelled "Seen".
+- The sender's screen compares each message's `sent_at` with `other_last_delivered_at` and `other_last_read_at` from the chat list. One timestamp covers every older message.
+- A recipient who was offline is not marked "received" until they read the chat. This matches a phone that was switched off.
 
 ### `messages` — the chat content
 
@@ -166,8 +175,10 @@ The cache only holds **messages** of the first page of a chat. Keys for conversa
 | --- | --- | --- | --- |
 | `chat:conv:N:recent` | sorted set | 24 h (same as a message) | Up to 100 newest messages as JSON. The score is the message id, so the order matches the database. |
 | `chat:conv:N:ready` | string | 10 min | `"1"` = filled from a full 100-message window, so older rows may exist. `"0"` = the whole chat fits in the cache. |
+| `chat:user:N:conversations` | string (JSON list) | 60 s | The chat list of user N. It is cleared at once when a message is sent, a chat is read, or a new direct chat opens. |
 
-- Reads use the cache only when no `before` cursor is given.
+- Reads use the message cache only when no `before` cursor is given.
+- The chat list cache is per user. A cache hit skips the three list queries. A miss builds the list from the database and stores it.
 - Without a `ready` key, the cache is a miss. A message added to an empty cache is never served as the whole chat.
 - More than 10 minutes old, the ready flag expires and the next read refills from the database.
 - On a Redis error the cache pauses for **30 seconds** and all reads go to the database. A dead cache cannot break chat.
@@ -219,6 +230,8 @@ The rate limiters are per process. Two workers allow twice the attempts. A Redis
 
 All keys except the two UI preferences are removed on logout, including a logout from another tab. Any script on the page can read `localStorage`; that is why the token lives only 2 hours. An httpOnly cookie would keep it out of reach of scripts, but that is a separate change.
 
+The chat page also keeps the last chat list and people list in memory (not in `localStorage`) while the tab stays open. The copy is tied to the logged-in user and trusted for 30 seconds. After that, the old list shows first and refreshes in the background.
+
 ## 8. Migrations
 
 The tables are versioned with Alembic in `backend/alembic/versions/`. CI fails when the folder has more than one head. A change to a model needs three steps:
@@ -237,7 +250,7 @@ The startup `create_all` makes a fresh database usable, but it never alters an e
 | `cache` CI job | SQLite file | Real Redis, database 15, flushed by the tests |
 | `postgres` CI job and a local run with `DATABASE_URL=postgresql+asyncpg://...` | Postgres service `chat_test`, migrated first | none |
 
-The tests change data outside the app in two places, `promote_to_superuser` and the cache test that deletes message rows. Both use `run_sql()` in `backend/tests/test_app.py`, which works on SQLite and Postgres. That is why the same 26 tests run on both databases.
+The tests change data outside the app in two places, `promote_to_superuser` and the cache test that deletes message rows. Both use `run_sql()` in `backend/tests/test_app.py`, which works on SQLite and Postgres. That is why the same tests run on both databases.
 
 ## 10. Data safety checklist before a schema change
 

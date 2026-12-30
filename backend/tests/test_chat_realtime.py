@@ -1,0 +1,148 @@
+"""Checks for typing, delivery and read receipts over the chat socket."""
+
+from test_app import auth_headers, new_user, promote_to_superuser
+
+
+def _direct_chat(client):
+    """Alice (superuser) opens a direct chat with visible Bob."""
+    _, alice = new_user(client)
+    promote_to_superuser(alice["user_id"])
+    _, bob = new_user(client)
+    made_visible = client.put(
+        "/chat/me/visibility",
+        headers=auth_headers(bob["access_token"]),
+        json={"visibility": "everyone", "region_ids": []},
+    )
+    assert made_visible.status_code == 200, made_visible.text
+    opened = client.post(
+        "/chat/conversations/direct",
+        headers=auth_headers(alice["access_token"]),
+        json={"user_id": bob["user_id"]},
+    )
+    assert opened.status_code == 200, opened.text
+    return alice, bob, opened.json()["id"]
+
+
+def _ws_ticket(client, token: str) -> str:
+    response = client.post("/chat/ws-ticket", headers=auth_headers(token))
+    assert response.status_code == 200, response.text
+    return response.json()["ticket"]
+
+
+def _conversation(client, token: str, conversation_id: int) -> dict:
+    response = client.get("/chat/conversations", headers=auth_headers(token))
+    assert response.status_code == 200, response.text
+    return next(c for c in response.json() if c["id"] == conversation_id)
+
+
+def test_typing_event_reaches_the_other_member(client):
+    alice, bob, conversation_id = _direct_chat(client)
+    profile = client.get("/users/me", headers=auth_headers(alice["access_token"])).json()
+
+    with client.websocket_connect(
+        f"/chat/ws?ticket={_ws_ticket(client, bob['access_token'])}"
+    ) as bob_ws:
+        with client.websocket_connect(
+            f"/chat/ws?ticket={_ws_ticket(client, alice['access_token'])}"
+        ) as alice_ws:
+            alice_ws.send_json({"type": "typing", "conversation_id": conversation_id})
+
+            event = bob_ws.receive_json()
+            assert event["type"] == "typing"
+            assert event["conversation_id"] == conversation_id
+            assert event["user_id"] == alice["user_id"]
+            assert event["username"] == profile["username"]
+
+
+def test_message_echo_client_id_and_receipts_over_socket(client):
+    alice, bob, conversation_id = _direct_chat(client)
+
+    with client.websocket_connect(
+        f"/chat/ws?ticket={_ws_ticket(client, bob['access_token'])}"
+    ) as bob_ws:
+        # Bob is online, so the message is delivered at once.
+        with client.websocket_connect(
+            f"/chat/ws?ticket={_ws_ticket(client, alice['access_token'])}"
+        ) as alice_ws:
+            alice_ws.send_json(
+                {
+                    "type": "message",
+                    "conversation_id": conversation_id,
+                    "content": "hello bob",
+                    "client_id": "temp-1",
+                }
+            )
+
+            alice_message = alice_ws.receive_json()
+            assert alice_message["type"] == "message"
+            assert alice_message["client_id"] == "temp-1"
+            assert alice_message["message"]["content"] == "hello bob"
+            alice_delivered = alice_ws.receive_json()
+            assert alice_delivered["type"] == "delivered"
+            assert alice_delivered["user_id"] == bob["user_id"]
+            assert alice_delivered["at"]
+
+            bob_message = bob_ws.receive_json()
+            assert bob_message["type"] == "message"
+            bob_delivered = bob_ws.receive_json()
+            assert bob_delivered["type"] == "delivered"
+            assert bob_delivered["user_id"] == bob["user_id"]
+
+            read = client.post(
+                f"/chat/conversations/{conversation_id}/read",
+                headers=auth_headers(bob["access_token"]),
+            )
+            assert read.status_code == 204
+            alice_read = alice_ws.receive_json()
+            assert alice_read["type"] == "read"
+            assert alice_read["user_id"] == bob["user_id"]
+            assert bob_ws.receive_json()["type"] == "read"
+
+    convo = _conversation(client, alice["access_token"], conversation_id)
+    assert convo["other_last_delivered_at"] is not None
+    assert convo["other_last_read_at"] is not None
+
+
+def test_offline_recipient_is_not_marked_delivered_until_read(client):
+    alice, bob, conversation_id = _direct_chat(client)
+
+    with client.websocket_connect(
+        f"/chat/ws?ticket={_ws_ticket(client, alice['access_token'])}"
+    ) as alice_ws:
+        alice_ws.send_json(
+            {"type": "message", "conversation_id": conversation_id, "content": "offline bob"}
+        )
+        assert alice_ws.receive_json()["type"] == "message"
+
+    convo = _conversation(client, alice["access_token"], conversation_id)
+    assert convo["other_last_delivered_at"] is None
+    assert convo["other_last_read_at"] is None
+
+    read = client.post(
+        f"/chat/conversations/{conversation_id}/read",
+        headers=auth_headers(bob["access_token"]),
+    )
+    assert read.status_code == 204
+    convo = _conversation(client, alice["access_token"], conversation_id)
+    assert convo["other_last_delivered_at"] is not None
+    assert convo["other_last_read_at"] is not None
+
+
+def test_failed_message_echoes_client_id(client):
+    _, _, conversation_id = _direct_chat(client)
+    _, mallory = new_user(client)
+
+    with client.websocket_connect(
+        f"/chat/ws?ticket={_ws_ticket(client, mallory['access_token'])}"
+    ) as ws:
+        ws.send_json(
+            {
+                "type": "message",
+                "conversation_id": conversation_id,
+                "content": "let me in",
+                "client_id": "temp-9",
+            }
+        )
+        event = ws.receive_json()
+        assert event["type"] == "error"
+        assert event["client_id"] == "temp-9"

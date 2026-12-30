@@ -100,7 +100,24 @@ module can read settings without a circular import.
 5. A test in `backend/tests/` that covers the happy path and the denied path.
 6. Run `ruff`, `pytest`, and `bandit` (the CI pipeline runs the same steps).
 
-## 5. Where to read more
+## 5. Chat socket events
+
+The chat socket (`/chat/ws`) uses small JSON frames. `backend/app/routers/messaging.py` handles them; `frontend/src/hooks/useChatSocket.js` opens the socket and reconnects.
+
+| Direction | Event | Fields | Purpose |
+| --- | --- | --- | --- |
+| client to server | `message` | `conversation_id`, `content`, `client_id` | Save a message. `client_id` is the sender's temporary id for the optimistic view. |
+| client to server | `typing` | `conversation_id` | Tell the other members that this user is typing. Nothing is stored. |
+| client to server | `ping` | none | Keep an idle socket alive; the server closes a socket after 90 s with no frame. |
+| server to client | `message` | `message`, `client_id` | A saved message, sent to every member including the sender's other tabs. |
+| server to client | `delivered` | `conversation_id`, `user_id`, `at` | That member's open socket received the message. |
+| server to client | `read` | `conversation_id`, `user_id`, `at` | That member marked the chat read. |
+| server to client | `typing` | `conversation_id`, `user_id`, `username` | Another member is typing. |
+| server to client | `error` | `detail`, optional `client_id` | A frame failed. `client_id` lets the sender mark that pending message as not sent. |
+
+The client reconnects with a growing delay, stops after 5 automatic retries, and shows a `Reconnect` button. The browser's `online` event starts a fresh round of retries.
+
+## 6. Where to read more
 
 - `docs/DATA-MODEL.md`: tables, relationships, indexes.
 - `docs/LOGGING.md`: log fields, events, timings, how to find slow and N+1 requests.

@@ -136,7 +136,9 @@ class ConversationOut(BaseModel):
     other_user: ChatUserOut
     last_message: Optional[MessageOut] = None
     unread_count: int = 0
-    # Lets the UI render the double-tick "read" receipt without another call.
+    # Lets the UI render the double-tick "delivered" and "read" receipts
+    # without another call.
+    other_last_delivered_at: Optional[datetime] = None
     other_last_read_at: Optional[datetime] = None
 
 class OpenDirectRequest(BaseModel):

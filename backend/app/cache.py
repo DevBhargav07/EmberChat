@@ -2,7 +2,7 @@ import json
 import logging
 import time
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
 from redis.asyncio import Redis
 
@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 CACHE_SIZE = 100                              # newest messages kept per conversation
 LIST_TTL = int(MESSAGE_TTL.total_seconds())   # the list can never outlive its messages
 READY_TTL = 600                               # trust the cache for 10 min, then rebuild from the DB
+CHAT_LIST_TTL = 60                            # short TTL; writes also clear the user's list at once
 PAUSE_AFTER_FAILURE = 30                      # seconds to skip Redis after an error
 
 # No REDIS_URL = no cache. Everything keeps working straight from the database.
@@ -56,6 +57,10 @@ def _ready_key(conversation_id: int) -> str:
     # value "1" = the cache holds CACHE_SIZE messages, so older ones may exist
     # in the database; "0" = the whole conversation fits in the cache.
     return f"chat:conv:{conversation_id}:ready"
+
+
+def _chat_list_key(user_id: int) -> str:
+    return f"chat:user:{user_id}:conversations"
 
 
 def _dump(message: dict) -> str:
@@ -194,6 +199,79 @@ async def populate(conversation_id: int, newest_first: List[dict], has_more: boo
             "items": len(newest_first),
             "duration_ms": elapsed_ms(started),
         },
+    )
+
+
+# ------------------------- per-user chat list -------------------------
+# The list is built from three queries in messaging.list_conversations and then
+# stored per user for a short time. Every write that changes a list (new message,
+# new direct chat, read receipt, delivery receipt) clears the affected users.
+
+
+async def get_conversations(user_id: int) -> Optional[list]:
+    """The cached chat list of one user, or None on a miss / Redis problem."""
+    if not _usable():
+        return None
+    started = time.perf_counter()
+    key = _chat_list_key(user_id)
+    try:
+        raw = await _redis.get(key)
+    except Exception:
+        _pause("chat list read failed")
+        return None
+    if raw is None:
+        logger.debug("chat_list_cache_miss", extra={"duration_ms": elapsed_ms(started)})
+        return None
+    try:
+        conversations = json.loads(raw)
+        if not isinstance(conversations, list):
+            raise ValueError("cached chat list is not a list")
+    except (ValueError, TypeError):
+        logger.warning("chat_list_cache_dropped", exc_info=True)
+        try:
+            await _redis.delete(key)
+        except Exception:
+            _pause("cleanup after an unreadable chat list failed")
+        return None
+    logger.debug(
+        "chat_list_cache_hit",
+        extra={"items": len(conversations), "duration_ms": elapsed_ms(started)},
+    )
+    return conversations
+
+
+async def set_conversations(user_id: int, conversations: List[dict]) -> None:
+    """Store one user's chat list (already JSON-ready dicts)."""
+    if not _usable():
+        return
+    started = time.perf_counter()
+    try:
+        await _redis.set(_chat_list_key(user_id), json.dumps(conversations), ex=CHAT_LIST_TTL)
+    except Exception:
+        _pause("chat list write failed")
+        return
+    logger.debug(
+        "chat_list_cache_stored",
+        extra={"items": len(conversations), "duration_ms": elapsed_ms(started)},
+    )
+
+
+async def invalidate_conversations(user_ids: Iterable[int]) -> None:
+    """Drop the cached chat lists of the given users after a change."""
+    if not _usable():
+        return
+    keys = [_chat_list_key(user_id) for user_id in set(user_ids)]
+    if not keys:
+        return
+    started = time.perf_counter()
+    try:
+        await _redis.delete(*keys)
+    except Exception:
+        _pause("chat list invalidate failed")
+        return
+    logger.debug(
+        "chat_list_cache_invalidated",
+        extra={"users": len(keys), "duration_ms": elapsed_ms(started)},
     )
 
 

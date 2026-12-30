@@ -73,6 +73,11 @@ The SQL log never includes the query parameters. Parameters can hold password ha
 | `cache_message_added` | `app.cache` | `DEBUG` | A new message is added to Redis | `conversation_id`, `duration_ms` |
 | `cache_paused` | `app.cache` | `WARNING` | A Redis error paused the cache for 30 seconds | `seconds`, `reason`, `error` |
 | `cache_entry_dropped` | `app.cache` | `WARNING` | A stored cache entry could not be read and was removed | `conversation_id`, `error` |
+| `chat_list_cache_hit` | `app.cache` | `DEBUG` | A user's chat list came from Redis | `items`, `duration_ms` |
+| `chat_list_cache_miss` | `app.cache` | `DEBUG` | A user's chat list is not in Redis | `duration_ms` |
+| `chat_list_cache_stored` | `app.cache` | `DEBUG` | A chat list was written to Redis after a database read | `items`, `duration_ms` |
+| `chat_list_cache_invalidated` | `app.cache` | `DEBUG` | Cached chat lists were cleared after a change | `users`, `duration_ms` |
+| `chat_list_cache_dropped` | `app.cache` | `WARNING` | A stored chat list could not be read and was removed | `error` (stack trace) |
 | `purged_expired_messages` | `app.chat_manager` | `INFO` when rows were deleted, `DEBUG` when 0 | The hourly cleanup task ran | `deleted`, `duration_ms` |
 
 Warnings and errors from the cache (Redis errors pause the cache for 30 seconds) and from failed database writes also go to this format with the request id, so a failure can be tied to the request that caused it.

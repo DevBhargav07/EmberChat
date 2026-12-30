@@ -6,6 +6,7 @@ code: through fakeredis by default, or against a real Redis server when
 CACHE_TEST_REDIS=1 and REDIS_URL points at it (the CI cache job does that).
 """
 
+import json
 import os
 import time
 from contextlib import asynccontextmanager
@@ -241,3 +242,97 @@ def test_route_serves_the_first_page_from_the_cache(client, monkeypatch):
     assert second.status_code == 200
     assert [m["content"] for m in second.json()["items"]] == ["cached hello"]
     assert second.json()["items"][0]["id"] == first.json()["items"][0]["id"]
+
+
+# ------------------------------------------------------- per-user chat list
+
+
+@pytest.mark.anyio
+async def test_chat_list_cache_is_per_user_and_can_be_cleared():
+    async with redis_cache():
+        await cache.set_conversations(7, [{"id": 1}, {"id": 2}])
+
+        assert await cache.get_conversations(7) == [{"id": 1}, {"id": 2}]
+        assert await cache.get_conversations(8) is None
+
+        await cache.invalidate_conversations([7])
+        assert await cache.get_conversations(7) is None
+
+
+@pytest.mark.anyio
+async def test_bad_chat_list_entry_is_a_miss_and_is_cleared():
+    async with redis_cache() as client:
+        key = cache._chat_list_key(7)
+        await client.set(key, "not json")
+
+        assert await cache.get_conversations(7) is None
+        assert await client.get(key) is None
+
+
+@pytest.mark.anyio
+async def test_route_caches_chat_list_and_clears_it_on_change(client, monkeypatch):
+    fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(cache, "_redis", fake)
+    monkeypatch.setattr(cache, "_paused_until", 0.0)
+
+    _, alice = new_user(client)
+    promote_to_superuser(alice["user_id"])
+    _, bob = new_user(client)
+    client.put(
+        "/chat/me/visibility",
+        headers=auth_headers(bob["access_token"]),
+        json={"visibility": "everyone", "region_ids": []},
+    )
+    conversation_id = client.post(
+        "/chat/conversations/direct",
+        headers=auth_headers(alice["access_token"]),
+        json={"user_id": bob["user_id"]},
+    ).json()["id"]
+
+    path = "/chat/conversations"
+    first = client.get(path, headers=auth_headers(alice["access_token"]))
+    assert first.status_code == 200
+    assert [c["id"] for c in first.json()] == [conversation_id]
+
+    key = cache._chat_list_key(alice["user_id"])
+    assert await fake.get(key) is not None
+    assert await fake.get(cache._chat_list_key(bob["user_id"])) is None
+
+    # Prove the next read comes from Redis: put a marker entry in the cache.
+    marker = [
+        {
+            "id": 987654,
+            "type": "direct",
+            "other_user": {"id": 1, "username": "cached-user"},
+            "last_message": None,
+            "unread_count": 0,
+            "other_last_delivered_at": None,
+            "other_last_read_at": None,
+        }
+    ]
+    await fake.set(key, json.dumps(marker), ex=cache.CHAT_LIST_TTL)
+    second = client.get(path, headers=auth_headers(alice["access_token"]))
+    assert second.json()[0]["other_user"]["username"] == "cached-user"
+
+    # A new message clears the list for both members.
+    ticket = client.post(
+        "/chat/ws-ticket", headers=auth_headers(alice["access_token"])
+    ).json()["ticket"]
+    with client.websocket_connect(f"/chat/ws?ticket={ticket}") as ws:
+        ws.send_json(
+            {"type": "message", "conversation_id": conversation_id, "content": "new message"}
+        )
+        assert ws.receive_json()["type"] == "message"
+    assert await fake.get(key) is None
+
+    # A read receipt clears it again, because other_last_read_at changes.
+    assert client.get(path, headers=auth_headers(alice["access_token"])).status_code == 200
+    assert await fake.get(key) is not None
+    assert (
+        client.post(
+            f"/chat/conversations/{conversation_id}/read",
+            headers=auth_headers(bob["access_token"]),
+        ).status_code
+        == 204
+    )
+    assert await fake.get(key) is None

@@ -2,7 +2,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Dict, Set
+from typing import Dict, Iterable, List, Set
 
 from fastapi import WebSocket
 from sqlalchemy import delete
@@ -36,12 +36,24 @@ class ConnectionManager:
             if not connections:
                 del self.active[user_id]
 
-    async def send_to_user(self, user_id: int, payload: Dict):
+    async def send_to_user(self, user_id: int, payload: Dict) -> bool:
+        """Send to every open socket of one user. True when at least one got it."""
+        delivered = False
         for websocket in list(self.active.get(user_id, [])):
             try:
                 await websocket.send_json(payload)
+                delivered = True
             except Exception:
                 self.disconnect(user_id, websocket)
+        return delivered
+
+    async def send_to_users(self, user_ids: Iterable[int], payload: Dict) -> List[int]:
+        """Send one event to several users; return the ids that were reached."""
+        reached = []
+        for user_id in user_ids:
+            if await self.send_to_user(user_id, payload):
+                reached.append(user_id)
+        return reached
 
 manager = ConnectionManager()
 

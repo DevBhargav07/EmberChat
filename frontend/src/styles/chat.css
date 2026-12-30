@@ -54,8 +54,24 @@
   background: #f59e0b;
   animation: chat-pulse 1.2s ease-in-out infinite;
 }
-.chat-conn-closed {
+.chat-conn-offline {
   background: #ef4444;
+}
+
+.chat-reconnect-btn {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.chat-reconnect-btn:hover {
+  background: var(--sidebar-active-bg);
+  border-color: var(--accent);
 }
 @keyframes chat-pulse {
   50% { opacity: 0.35; }
@@ -203,6 +219,10 @@
   font-size: 13px;
   color: var(--text-muted);
 }
+.chat-item-preview-typing {
+  color: var(--accent);
+  font-style: italic;
+}
 
 .chat-badge {
   display: inline-flex;
@@ -264,6 +284,10 @@
 .chat-window-sub {
   font-size: 12px;
   color: var(--text-muted);
+}
+.chat-window-sub.chat-typing {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .chat-back-btn {
@@ -407,11 +431,26 @@
 }
 
 .chat-receipt {
+  display: inline-flex;
+  align-items: center;
   opacity: 0.8;
 }
 
-.chat-receipt-read {
-  color: #93c5fd;
+.chat-receipt-sending {
+  opacity: 0.65;
+}
+
+.chat-receipt-failed {
+  color: #fecaca;
+  opacity: 1;
+}
+
+.chat-receipt-received {
+  opacity: 0.95;
+}
+
+.chat-receipt-seen {
+  color: #7dd3fc;
   opacity: 1;
 }
 

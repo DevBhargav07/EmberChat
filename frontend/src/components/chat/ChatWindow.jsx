@@ -1,11 +1,28 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, Check, CheckCheck, Clock, MessageCircle, Send } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowLeft,
+  Check,
+  CheckCheck,
+  Clock,
+  MessageCircle,
+  Send,
+} from "lucide-react";
 import Avatar from "./Avatar";
 import { dayLabel, formatTime } from "./chatUtils";
 
+const RECEIPT_TITLE = {
+  sending: "Sending...",
+  failed: "Not sent",
+  sent: "Sent",
+  received: "Received",
+  seen: "Seen",
+};
+
 export default function ChatWindow({
   conversation, messages, loading, hasMore, loadingOlder, onLoadOlder,
-  myId, canSend, otherLastReadAt, onSend, onBack,
+  myId, canSend, status, typing, otherLastReadAt, otherLastDeliveredAt, onSend, onTyping, onBack,
 }) {
   const [text, setText] = useState("");
   const [now, setNow] = useState(() => Date.now());
@@ -35,8 +52,10 @@ export default function ChatWindow({
     }
   }, [conversation?.id]);
 
-  const firstId = visible[0]?.id ?? null;
-  const lastId = visible[visible.length - 1]?.id ?? null;
+  // The first id from the server is the anchor for older pages. The last key
+  // also changes for a pending (not yet saved) message, so the view scrolls.
+  const firstId = visible.find((m) => typeof m.id === "number")?.id ?? null;
+  const lastId = visible.length ? visible[visible.length - 1].id : null;
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -120,6 +139,12 @@ export default function ChatWindow({
     }
   };
 
+  const placeholder = canSend
+    ? "Type a message"
+    : status === "offline"
+      ? "Offline. Press Reconnect to chat again."
+      : "Connecting...";
+
   return (
     <div className="chat-window">
       <div className="chat-window-header">
@@ -129,7 +154,11 @@ export default function ChatWindow({
         <Avatar name={conversation.other_user.username} size={40} />
         <div>
           <div className="chat-window-name">{conversation.other_user.username}</div>
-          <div className="chat-window-sub">Messages disappear after 24 hours</div>
+          <div className={`chat-window-sub ${typing ? "chat-typing" : ""}`}>
+            {typing
+              ? `${conversation.other_user.username} is typing...`
+              : "Messages disappear after 24 hours"}
+          </div>
         </div>
       </div>
 
@@ -147,12 +176,27 @@ export default function ChatWindow({
 
           {loading && visible.length === 0 && <div className="chat-note">Loading messages...</div>}
 
-
           {visible.map((m, i) => {
             const prev = visible[i - 1];
             const mine = m.sender_id === myId;
             const newDay = !prev || dayLabel(prev.sent_at) !== dayLabel(m.sent_at);
             const groupStart = !prev || newDay || prev.sender_id !== m.sender_id;
+
+            let receipt = "sent";
+            if (m.failed) receipt = "failed";
+            else if (m.pending) receipt = "sending";
+            else if (
+              otherLastReadAt &&
+              new Date(otherLastReadAt).getTime() >= new Date(m.sent_at).getTime()
+            ) {
+              receipt = "seen";
+            } else if (
+              otherLastDeliveredAt &&
+              new Date(otherLastDeliveredAt).getTime() >= new Date(m.sent_at).getTime()
+            ) {
+              receipt = "received";
+            }
+            const receiptTitle = RECEIPT_TITLE[receipt];
 
             return (
               <Fragment key={m.id}>
@@ -176,11 +220,18 @@ export default function ChatWindow({
                     <span className="chat-meta">
                       <span className="chat-time">{formatTime(m.sent_at)}</span>
                       {mine && (
-                        otherLastReadAt && new Date(otherLastReadAt) >= new Date(m.sent_at) ? (
-                          <CheckCheck size={13} className="chat-receipt chat-receipt-read" title="Read" />
-                        ) : (
-                          <Check size={13} className="chat-receipt" title="Sent" />
-                        )
+                        <span
+                          className={`chat-receipt chat-receipt-${receipt}`}
+                          title={receiptTitle}
+                          aria-label={receiptTitle}
+                        >
+                          {receipt === "sending" && <Clock size={13} />}
+                          {receipt === "failed" && <AlertCircle size={13} />}
+                          {receipt === "sent" && <Check size={13} />}
+                          {(receipt === "received" || receipt === "seen") && (
+                            <CheckCheck size={13} />
+                          )}
+                        </span>
                       )}
                     </span>
                   </div>
@@ -188,21 +239,21 @@ export default function ChatWindow({
               </Fragment>
             );
           })}
-          </div>
-          {showJump && (
-            <button
-              type="button"
-              className="chat-jump"
-              onClick={() => {
-                containerRef.current.scrollTo({ top: containerRef.current.scrollHeight, behavior: "smooth" });
-                setShowJump(false);
-              }}
-            >
-              <ArrowDown size={14} />
-              New messages
-            </button>
-          )}
         </div>
+        {showJump && (
+          <button
+            type="button"
+            className="chat-jump"
+            onClick={() => {
+              containerRef.current.scrollTo({ top: containerRef.current.scrollHeight, behavior: "smooth" });
+              setShowJump(false);
+            }}
+          >
+            <ArrowDown size={14} />
+            New messages
+          </button>
+        )}
+      </div>
 
       <div className="chat-composer">
         <textarea
@@ -210,11 +261,12 @@ export default function ChatWindow({
           className="chat-input"
           rows={1}
           maxLength={4000}
-          placeholder={canSend ? "Type a message" : "Reconnecting..."}
+          placeholder={placeholder}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
             autoGrow(e.target);
+            if (e.target.value.trim()) onTyping?.();
           }}
           onKeyDown={handleKeyDown}
         />

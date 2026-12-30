@@ -9,7 +9,7 @@ from typing_extensions import Annotated
 
 from fastapi import Depends, APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 import jwt
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, aliased
 
@@ -93,16 +93,36 @@ async def _require_member(session: AsyncSession, conversation_id: int, user_id: 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     return member
 
-def _conversation_payload(conv: Conversation, other: User, last, unread: Optional[int], other_last_read_at):
-    return {
-        "id": conv.id,
-        "type": conv.type,
-        "other_user": {"id": other.id, "username": other.username},
-        "last_message": last,
-        "unread_count": unread or 0,
-        "other_last_read_at": other_last_read_at,
-        "_sort_key": last.sent_at if last else conv.created_at,
-    }
+async def _member_ids(session: AsyncSession, conversation_id: int) -> list[int]:
+    return list(
+        (
+            await session.scalars(
+                select(ConversationMember.user_id).where(
+                    ConversationMember.conversation_id == conversation_id
+                )
+            )
+        ).all()
+    )
+
+def _conversation_payload(
+    conv: Conversation,
+    other: User,
+    last: Optional[Message],
+    unread: Optional[int],
+    other_last_read_at,
+    other_last_delivered_at,
+) -> tuple[ConversationOut, datetime]:
+    """One chat-list row plus the time used to sort the list."""
+    payload = ConversationOut(
+        id=conv.id,
+        type=conv.type,
+        other_user=ChatUserOut.model_validate(other),
+        last_message=MessageOut.model_validate(last) if last else None,
+        unread_count=unread or 0,
+        other_last_read_at=other_last_read_at,
+        other_last_delivered_at=other_last_delivered_at,
+    )
+    return payload, last.sent_at if last else conv.created_at
 
 
 async def _conversation_out(session: AsyncSession, conv: Optional[Conversation], me_id: int):
@@ -137,7 +157,15 @@ async def _conversation_out(session: AsyncSession, conv: Optional[Conversation],
         unread_stmt = unread_stmt.where(Message.sent_at > my_member.last_read_at)
     unread = await session.scalar(unread_stmt)
 
-    return _conversation_payload(conv, other, last, unread, other_member.last_read_at)
+    payload, _ = _conversation_payload(
+        conv,
+        other,
+        last,
+        unread,
+        other_member.last_read_at,
+        other_member.last_delivered_at,
+    )
+    return payload
 
 async def _load_conversation(session: AsyncSession, conversation_id: int):
     stmt = (
@@ -170,17 +198,22 @@ async def list_conversations(
     (last message + unread count), i.e. 2N+1 round trips.
     """
     me_id = current_user.id
+    cached = await cache.get_conversations(me_id)
+    if cached is not None:
+        return cached
+
     now = _now()
     me_member = aliased(ConversationMember)
     other_member = aliased(ConversationMember)
     other_user = aliased(User)
 
-    # 1. Conversations + the other participant + both read timestamps.
+    # 1. Conversations + the other participant + both receipt timestamps.
     rows = (await session.execute(
         select(
             Conversation,
             me_member.last_read_at,
             other_member.last_read_at,
+            other_member.last_delivered_at,
             other_user,
         )
         .join(me_member, and_(
@@ -240,17 +273,20 @@ async def list_conversations(
     )).all()
     unread_by_conv = dict(unread_rows)
 
-    payload = [
+    built = [
         _conversation_payload(
             conv,
             other,
             last_by_conv.get(conv.id),
             unread_by_conv.get(conv.id),
             other_read,
+            other_delivered,
         )
-        for conv, _my_read, other_read, other in rows
+        for conv, _my_read, other_read, other_delivered, other in rows
     ]
-    payload.sort(key=lambda r: r["_sort_key"], reverse=True)
+    built.sort(key=lambda item: item[1], reverse=True)
+    payload = [conversation for conversation, _ in built]
+    await cache.set_conversations(me_id, [c.model_dump(mode="json") for c in payload])
     return payload
 
 @router.post("/conversations/direct", response_model=ConversationOut)
@@ -286,6 +322,7 @@ async def open_direct_conversation(
         session.add(conv)
         await session.commit()
         existing_id = conv.id
+        await cache.invalidate_conversations([current_user.id, target.id])
 
     conv = await _load_conversation(session, existing_id)
     return await _conversation_out(session, conv, current_user.id)
@@ -344,8 +381,24 @@ async def mark_read(
     current_user=Depends(IsAuthenticated()),
 ):
     member = await _require_member(session, conversation_id, current_user.id)
-    member.last_read_at = _now()
+    now = _now()
+    member.last_read_at = now
+    member.last_delivered_at = now  # reading a message means it arrived first
     await session.commit()
+
+    member_ids = await _member_ids(session, conversation_id)
+    await cache.invalidate_conversations(member_ids)
+    # Tell the other members (and the reader's other tabs), so the sender sees
+    # the blue tick without a reload.
+    await manager.send_to_users(
+        member_ids,
+        {
+            "type": "read",
+            "conversation_id": conversation_id,
+            "user_id": current_user.id,
+            "at": now.isoformat(),
+        },
+    )
 
 @router.get("/{conversation_id}/messages", response_model=CursorPage[MessageOut])
 async def list_messages(
@@ -406,6 +459,122 @@ async def _user_from_ticket(ticket: str, session: AsyncSession):
     return await session.get(User, user_id)
 
 
+async def _send_error(websocket: WebSocket, detail: str, client_id: Optional[str] = None) -> None:
+    payload = {"type": "error", "detail": detail}
+    if client_id:
+        payload["client_id"] = client_id
+    await websocket.send_json(payload)
+
+
+def _client_id(data: dict) -> Optional[str]:
+    """The sender's temporary id for optimistic UI; empty means absent."""
+    raw = data.get("client_id")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return raw.strip()[:64]
+
+
+async def _broadcast_typing(user_id: int, username: str, data: dict) -> None:
+    """Tell the other members that this user is typing. Nothing is stored."""
+    conversation_id = data.get("conversation_id")
+    if not isinstance(conversation_id, int) or conversation_id <= 0:
+        return
+    async with AsyncSessionLocal() as session:
+        member_ids = await _member_ids(session, conversation_id)
+    if user_id not in member_ids:
+        return
+    await manager.send_to_users(
+        [member_id for member_id in member_ids if member_id != user_id],
+        {
+            "type": "typing",
+            "conversation_id": conversation_id,
+            "user_id": user_id,
+            "username": username,
+        },
+    )
+
+
+async def _handle_message(user_id: int, data: dict, websocket: WebSocket) -> None:
+    """Save one chat message, push it to members and record delivery."""
+    client_id = _client_id(data)
+    conversation_id = data.get("conversation_id")
+    content = (data.get("content") or "").strip()[:4000]
+    if not content or not isinstance(conversation_id, int) or conversation_id <= 0:
+        await _send_error(websocket, "Message could not be sent", client_id)
+        return
+
+    save_started = time.perf_counter()
+    try:
+        async with AsyncSessionLocal() as session:
+            member_ids = await _member_ids(session, conversation_id)
+            if user_id not in member_ids:
+                await _send_error(websocket, "You are not in this conversation", client_id)
+                return
+
+            now = _now()
+            message = Message(
+                conversation_id=conversation_id,
+                sender_id=user_id,
+                content=content,
+                sent_at=now,
+                expires_at=now + MESSAGE_TTL,
+            )
+            session.add(message)
+            await session.commit()
+            await session.refresh(message)
+            message_out = MessageOut.model_validate(message).model_dump(mode="json")
+    except Exception:
+        logger.exception(
+            "ws_message_save_failed", extra={"conversation_id": conversation_id}
+        )
+        await _send_error(websocket, "Message could not be sent", client_id)
+        return
+
+    logger.debug(
+        "ws_message_saved",
+        extra={
+            "conversation_id": conversation_id,
+            "duration_ms": elapsed_ms(save_started),
+        },
+    )
+    await cache.add_message(message_out)
+    # A new message changes the chat list of every member.
+    await cache.invalidate_conversations(member_ids)
+
+    out = {"type": "message", "client_id": client_id, "message": message_out}
+    # Send to everyone in the conversation, including the sender, so all of
+    # the sender's open tabs stay in sync.
+    reached = await manager.send_to_users(member_ids, out)
+
+    # A member with an open socket has received the message now. Offline
+    # members get the delivery mark when they mark it read.
+    delivered_users = [member_id for member_id in reached if member_id != user_id]
+    if not delivered_users:
+        return
+    delivered_at = _now()
+    async with AsyncSessionLocal() as session:
+        await session.execute(
+            update(ConversationMember)
+            .where(
+                ConversationMember.conversation_id == conversation_id,
+                ConversationMember.user_id.in_(delivered_users),
+            )
+            .values(last_delivered_at=delivered_at)
+        )
+        await session.commit()
+    await cache.invalidate_conversations(member_ids)
+    for member_id in delivered_users:
+        await manager.send_to_users(
+            member_ids,
+            {
+                "type": "delivered",
+                "conversation_id": conversation_id,
+                "user_id": member_id,
+                "at": delivered_at.isoformat(),
+            },
+        )
+
+
 @router.websocket("/ws")
 async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
     # A socket is not an HTTP request, so it gets its own trace id. Every log
@@ -460,70 +629,18 @@ async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
             while frame_times and frame_times[0] < now_frame - 60:
                 frame_times.popleft()
             if len(frame_times) >= WS_MAX_FRAMES_PER_MINUTE:
-                await websocket.send_json(
-                    {"type": "error", "detail": "You are sending messages too fast"}
-                )
+                cid = _client_id(data) if isinstance(data, dict) else None
+                await _send_error(websocket, "You are sending messages too fast", cid)
                 continue
             frame_times.append(now_frame)
 
-            if not isinstance(data, dict) or data.get("type") != "message":
+            if not isinstance(data, dict):
                 continue
-
-            conversation_id = data.get("conversation_id")
-            content = (data.get("content") or "").strip()[:4000]
-            if not content or not isinstance(conversation_id, int) or conversation_id <= 0:
-                continue
-
-            save_started = time.perf_counter()
-            try:
-                async with AsyncSessionLocal() as session:
-                    member_ids = (
-                        await session.scalars(
-                            select(ConversationMember.user_id).where(
-                                ConversationMember.conversation_id == conversation_id
-                            )
-                        )
-                    ).all()
-
-                    if user_id not in member_ids:
-                        await websocket.send_json(
-                            {"type": "error", "detail": "You are not in this conversation"}
-                        )
-                        continue
-
-                    now = _now()
-                    message = Message(
-                        conversation_id=conversation_id,
-                        sender_id=user_id,
-                        content=content,
-                        sent_at=now,
-                        expires_at=now + MESSAGE_TTL,
-                    )
-                    session.add(message)
-                    await session.commit()
-                    await session.refresh(message)
-                    out = {
-                        "type": "message",
-                        "message": MessageOut.model_validate(message).model_dump(mode="json"),
-                    }
-            except Exception:
-                logger.exception(
-                    "ws_message_save_failed", extra={"conversation_id": conversation_id}
-                )
-                await websocket.send_json({"type": "error", "detail": "Message could not be sent"})
-                continue
-            logger.debug(
-                "ws_message_saved",
-                extra={
-                    "conversation_id": conversation_id,
-                    "duration_ms": elapsed_ms(save_started),
-                },
-            )
-            await cache.add_message(out["message"])
-            # Send to everyone in the conversation, including the sender, so all
-            # of the sender's open tabs stay in sync.
-            for member_id in member_ids:
-                await manager.send_to_user(member_id, out)
+            frame_type = data.get("type")
+            if frame_type == "typing":
+                await _broadcast_typing(user_id, user.username, data)
+            elif frame_type == "message":
+                await _handle_message(user_id, data, websocket)
 
     except WebSocketDisconnect:
         pass
