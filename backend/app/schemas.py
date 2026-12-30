@@ -145,6 +145,10 @@ class ConversationOut(BaseModel):
     # without another call.
     other_last_delivered_at: Optional[datetime] = None
     other_last_read_at: Optional[datetime] = None
+    # False when the two users' visibility or region settings no longer match,
+    # so the UI disables sending until they match again.
+    can_send: bool = True
+    send_block_reason: Optional[str] = None
 
 class OpenDirectRequest(BaseModel):
     user_id: int

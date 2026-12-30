@@ -9,6 +9,7 @@ import {
   createPermission,
 } from "../api/auth";
 import { getErrorMessage } from "@/api/errors";
+import GroupBadge from "../components/GroupBadge";
 
 export default function GroupsAdmin() {
   const [groups, setGroups] = useState([]);
@@ -117,7 +118,7 @@ export default function GroupsAdmin() {
             {groups.map((g) => (
               <div key={g.id} className="admin-group-card">
                 <div className="admin-group-card-header">
-                  <strong>{g.name}</strong>
+                  <GroupBadge name={g.name} variant="plain" />
                   <button
                     className="icon-btn icon-btn-danger"
                     title="Delete group"

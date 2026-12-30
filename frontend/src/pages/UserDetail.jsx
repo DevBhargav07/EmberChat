@@ -11,6 +11,7 @@ import {
   updateUserSuperuserStatus,
 } from "../api/auth";
 import { FormatDate } from "../components/FormatDate";
+import GroupBadge from "../components/GroupBadge";
 import { useAuth } from "../context/AuthContext";
 export default function UserDetail() {
   const { id } = useParams();
@@ -295,7 +296,7 @@ export default function UserDetail() {
           ) : (
             <div className="profile-tags">
               {user.groups.map((g) => (
-                <span key={g} className="profile-tag">{g}</span>
+                <GroupBadge key={g} name={g} variant="pill" />
               ))}
             </div>
           )
@@ -309,7 +310,7 @@ export default function UserDetail() {
                     checked={selectedGroupIds.includes(g.id)}
                     onChange={() => toggleGroup(g.id)}
                   />
-                  {g.name}
+                  <GroupBadge name={g.name} variant="plain" />
                 </label>
               ))}
             </div>

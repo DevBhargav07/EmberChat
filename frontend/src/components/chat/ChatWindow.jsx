@@ -122,9 +122,14 @@ export default function ChatWindow({
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
   };
 
+  const aligned = conversation.can_send !== false;
+  const blockReason =
+    conversation.send_block_reason ||
+    `You and ${conversation.other_user.username} must match visibility and region settings to send messages.`;
+
   const submit = () => {
     const content = text.trim();
-    if (!content) return;
+    if (!content || !canSend || !aligned) return;
     if (onSend(content)) {
       setText("");
       if (inputRef.current) inputRef.current.style.height = "auto";
@@ -139,11 +144,13 @@ export default function ChatWindow({
     }
   };
 
-  const placeholder = canSend
-    ? "Type a message"
-    : status === "offline"
-      ? "Offline. Press Reconnect to chat again."
-      : "Connecting...";
+  const placeholder = !aligned
+    ? "Sending disabled: visibility or region does not match"
+    : canSend
+      ? "Type a message"
+      : status === "offline"
+        ? "Offline. Press Reconnect to chat again."
+        : "Connecting...";
 
   return (
     <div className="chat-window">
@@ -255,7 +262,17 @@ export default function ChatWindow({
         )}
       </div>
 
-      <div className="chat-composer">
+      {!aligned && (
+        <div className="chat-alignment-warning" role="alert">
+          <AlertCircle size={16} />
+          <div className="chat-alignment-warning-body">
+            <strong>Match the requirement to send</strong>
+            <span>{blockReason}</span>
+          </div>
+        </div>
+      )}
+
+      <div className={`chat-composer ${!aligned ? "chat-composer-blocked" : ""}`}>
         <textarea
           ref={inputRef}
           className="chat-input"
@@ -263,6 +280,7 @@ export default function ChatWindow({
           maxLength={4000}
           placeholder={placeholder}
           value={text}
+          disabled={!aligned}
           onChange={(e) => {
             setText(e.target.value);
             autoGrow(e.target);
@@ -274,8 +292,9 @@ export default function ChatWindow({
           type="button"
           className="chat-send-btn"
           onClick={submit}
-          disabled={!canSend || !text.trim()}
+          disabled={!canSend || !aligned || !text.trim()}
           aria-label="Send"
+          title={!aligned ? blockReason : "Send"}
         >
           <Send size={18} />
         </button>

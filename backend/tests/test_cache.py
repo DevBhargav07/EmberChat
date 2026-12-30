@@ -207,6 +207,11 @@ def test_route_serves_the_first_page_from_the_cache(client, monkeypatch):
 
     _, alice = new_user(client)
     promote_to_superuser(alice["user_id"])
+    client.put(
+        "/chat/me/visibility",
+        headers=auth_headers(alice["access_token"]),
+        json={"visibility": "everyone", "region_ids": []},
+    )
     _, bob = new_user(client)
     client.put(
         "/chat/me/visibility",
@@ -276,6 +281,11 @@ async def test_route_caches_chat_list_and_clears_it_on_change(client, monkeypatc
 
     _, alice = new_user(client)
     promote_to_superuser(alice["user_id"])
+    client.put(
+        "/chat/me/visibility",
+        headers=auth_headers(alice["access_token"]),
+        json={"visibility": "everyone", "region_ids": []},
+    )
     _, bob = new_user(client)
     client.put(
         "/chat/me/visibility",

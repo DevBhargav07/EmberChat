@@ -284,11 +284,9 @@ export default function Chat() {
   useEffect(() => {
     let ignore = false;
     const cached = readChatLists(myId);
-    if (cached?.fresh) {
-      setLoadingList(false);
-      return undefined;
-    }
     if (cached) {
+      // Show the cached list at once, then always refresh in the background so
+      // can_send stays correct after a visibility or region change.
       setConversations(cached.conversations);
       setPeople(cached.people);
       setLoadingList(false);
@@ -318,6 +316,13 @@ export default function Chat() {
     };
   }, [myId]);
 
+  // Refresh the chat list now and then, so a visibility or region change on
+  // the other side disables sending without the user having to reload.
+  useEffect(() => {
+    const timer = setInterval(() => refreshConversations(), 30000);
+    return () => clearInterval(timer);
+  }, [refreshConversations]);
+
   // On phones an open conversation goes full-screen (CSS hides the top bar).
   useEffect(() => {
     document.body.classList.toggle("chat-immersive", Boolean(activeId));
@@ -330,6 +335,8 @@ export default function Chat() {
       if (event.type === "error") {
         if (event.client_id) failPending(event.client_id);
         toast.error(event.detail || "Message failed");
+        // Re-fetch the list so can_send reflects a visibility/region mismatch.
+        refreshConversations();
         return;
       }
       if (event.type === "typing") {
@@ -553,7 +560,7 @@ export default function Chat() {
         loadingOlder={activeThread?.loadingOlder ?? false}
         onLoadOlder={() => loadOlder(activeId)}
         myId={myId}
-        canSend={status === "open"}
+        canSend={status === "open" && activeConversation?.can_send !== false}
         status={status}
         typing={Boolean(activeId && typingByConv[activeId])}
         otherLastReadAt={activeConversation?.other_last_read_at}

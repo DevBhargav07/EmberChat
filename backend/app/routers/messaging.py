@@ -104,6 +104,47 @@ async def _member_ids(session: AsyncSession, conversation_id: int) -> list[int]:
         ).all()
     )
 
+SEND_BLOCKED_REASON = (
+    "Visibility or region settings do not match. "
+    "Both users must match before messages can be sent."
+)
+
+
+def _can_see(
+    viewer_region_ids: set[int], target: User, target_region_ids: set[int]
+) -> bool:
+    """Can the viewer discover the target under the target's visibility?"""
+    if target.visibility == VisibilityLevel.everyone:
+        return True
+    if target.visibility == VisibilityLevel.region:
+        return bool(viewer_region_ids & target_region_ids)
+    return False  # nobody: hidden from everyone
+
+
+def _users_aligned(
+    me: User, other: User, my_region_ids: set[int], other_region_ids: set[int]
+) -> bool:
+    """Both users must be able to see each other (same visibility/region match)."""
+    return _can_see(my_region_ids, other, other_region_ids) and _can_see(
+        other_region_ids, me, my_region_ids
+    )
+
+
+async def _region_ids_for_users(
+    session: AsyncSession, user_ids: list[int] | set[int]
+) -> dict[int, set[int]]:
+    ids = set(user_ids)
+    result: dict[int, set[int]] = {user_id: set() for user_id in ids}
+    if not ids:
+        return result
+    rows = await session.execute(
+        select(UserRegion.user_id, UserRegion.region_id).where(UserRegion.user_id.in_(ids))
+    )
+    for user_id, region_id in rows.all():
+        result[user_id].add(region_id)
+    return result
+
+
 def _conversation_payload(
     conv: Conversation,
     other: User,
@@ -111,6 +152,7 @@ def _conversation_payload(
     unread: Optional[int],
     other_last_read_at,
     other_last_delivered_at,
+    can_send: bool = True,
 ) -> tuple[ConversationOut, datetime]:
     """One chat-list row plus the time used to sort the list."""
     payload = ConversationOut(
@@ -121,6 +163,8 @@ def _conversation_payload(
         unread_count=unread or 0,
         other_last_read_at=other_last_read_at,
         other_last_delivered_at=other_last_delivered_at,
+        can_send=can_send,
+        send_block_reason=None if can_send else SEND_BLOCKED_REASON,
     )
     return payload, last.sent_at if last else conv.created_at
 
@@ -157,6 +201,12 @@ async def _conversation_out(session: AsyncSession, conv: Optional[Conversation],
         unread_stmt = unread_stmt.where(Message.sent_at > my_member.last_read_at)
     unread = await session.scalar(unread_stmt)
 
+    me = await session.get(User, me_id)
+    region_map = await _region_ids_for_users(session, [me_id, other.id])
+    can_send = bool(me) and _users_aligned(
+        me, other, region_map[me_id], region_map[other.id]
+    )
+
     payload, _ = _conversation_payload(
         conv,
         other,
@@ -164,6 +214,7 @@ async def _conversation_out(session: AsyncSession, conv: Optional[Conversation],
         unread,
         other_member.last_read_at,
         other_member.last_delivered_at,
+        can_send,
     )
     return payload
 
@@ -273,17 +324,27 @@ async def list_conversations(
     )).all()
     unread_by_conv = dict(unread_rows)
 
-    built = [
-        _conversation_payload(
-            conv,
-            other,
-            last_by_conv.get(conv.id),
-            unread_by_conv.get(conv.id),
-            other_read,
-            other_delivered,
+    # Alignment (visibility/region match) for every row in one region query.
+    me_user = await session.get(User, me_id)
+    region_map = await _region_ids_for_users(
+        session, {me_id, *(row[4].id for row in rows)}
+    )
+    built = []
+    for conv, _my_read, other_read, other_delivered, other in rows:
+        can_send = bool(me_user) and _users_aligned(
+            me_user, other, region_map[me_id], region_map[other.id]
         )
-        for conv, _my_read, other_read, other_delivered, other in rows
-    ]
+        built.append(
+            _conversation_payload(
+                conv,
+                other,
+                last_by_conv.get(conv.id),
+                unread_by_conv.get(conv.id),
+                other_read,
+                other_delivered,
+                can_send,
+            )
+        )
     built.sort(key=lambda item: item[1], reverse=True)
     payload = [conversation for conversation, _ in built]
     await cache.set_conversations(me_id, [c.model_dump(mode="json") for c in payload])
@@ -510,6 +571,27 @@ async def _handle_message(user_id: int, data: dict, websocket: WebSocket) -> Non
             if user_id not in member_ids:
                 await _send_error(websocket, "You are not in this conversation", client_id)
                 return
+
+            # Check the visibility/region alignment for EVERY message before
+            # saving, so a changed visibility or region blocks sending at once.
+            other_ids = [mid for mid in member_ids if mid != user_id]
+            if other_ids:
+                me = await session.get(User, user_id)
+                others = (
+                    await session.scalars(select(User).where(User.id.in_(other_ids)))
+                ).all()
+                region_map = await _region_ids_for_users(
+                    session, [user_id, *other_ids]
+                )
+                blocked = not me or any(
+                    not _users_aligned(
+                        me, other, region_map[user_id], region_map[other.id]
+                    )
+                    for other in others
+                )
+                if blocked:
+                    await _send_error(websocket, SEND_BLOCKED_REASON, client_id)
+                    return
 
             now = _now()
             message = Message(

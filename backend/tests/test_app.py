@@ -62,6 +62,16 @@ def new_user(client) -> tuple[dict, dict]:
     return credentials, login(client, credentials)
 
 
+def make_visible(client, session: dict, visibility: str = "everyone", region_ids=None) -> None:
+    """Set a user's visibility so they can discover and chat with others."""
+    response = client.put(
+        "/chat/me/visibility",
+        headers=auth_headers(session["access_token"]),
+        json={"visibility": visibility, "region_ids": region_ids or []},
+    )
+    assert response.status_code == 200, response.text
+
+
 # --------------------------------------------------------------------- basics
 
 
@@ -202,6 +212,7 @@ def test_foreign_origin_is_rejected_for_socket(client):
 def test_chat_round_trip_over_websocket(client):
     alice_creds, alice = new_user(client)
     promote_to_superuser(alice["user_id"])
+    make_visible(client, alice)
     bob_creds, bob = new_user(client)
 
     # Bob must be discoverable before Alice may start a chat with him.
@@ -275,6 +286,7 @@ def test_chat_round_trip_over_websocket(client):
 def test_message_pagination_and_membership(client):
     alice_creds, alice = new_user(client)
     promote_to_superuser(alice["user_id"])
+    make_visible(client, alice)
     bob_creds, bob = new_user(client)
     outsider_creds, outsider = new_user(client)
 

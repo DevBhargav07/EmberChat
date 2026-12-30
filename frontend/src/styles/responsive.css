@@ -195,11 +195,29 @@
     grid-template-columns: 1fr;
   }
 
-  .users-table th:nth-child(4),
-  .users-table td:nth-child(4),
+  /* Keep username, role and groups visible on tiny phones; hide email and joined. */
+  .users-table th:nth-child(2),
+  .users-table td:nth-child(2),
   .users-table th:nth-child(5),
   .users-table td:nth-child(5) {
-    display: none; /* Hide groups/permissions on very narrow phones; table scrolls */
+    display: none;
+  }
+
+  .users-table td {
+    padding: 10px 8px;
+  }
+
+  .users-td-tags {
+    max-width: 150px;
+  }
+
+  .users-tags {
+    gap: 5px;
+  }
+
+  .group-badge-pill {
+    padding: 3px 7px 3px 6px;
+    font-size: 11px;
   }
 
   .topbar-brand {

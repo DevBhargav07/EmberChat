@@ -561,9 +561,65 @@
   color: var(--text);
 }
 
+/* Visibility/region mismatch: sending is disabled with a clear reason. */
+.chat-alignment-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 16px 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  animation: chat-warning-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.chat-alignment-warning > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #f59e0b;
+}
+.chat-alignment-warning-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.chat-alignment-warning-body strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #b45309;
+}
+[data-theme="dark"] .chat-alignment-warning-body strong {
+  color: #fbbf24;
+}
+
+.chat-composer-blocked .chat-input {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.chat-composer-blocked .chat-send-btn {
+  opacity: 0.35;
+  filter: grayscale(0.4);
+}
+
+@keyframes chat-warning-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chat-bubble,
-  .chat-conn-connecting {
+  .chat-conn-connecting,
+  .chat-alignment-warning {
     animation: none;
   }
 }

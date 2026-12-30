@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Search, Users as UsersIcon, Shield, UserRound } from "lucide-react";
 import { getAllUsers } from "../api/auth";
 import { FormatDate } from "../components/FormatDate";
+import GroupBadge from "../components/GroupBadge";
 
 // One color pair per member, picked from the username so the same member
 // always gets the same avatar icon color.
@@ -161,7 +162,7 @@ export default function Users() {
                       {u.groups?.length ? (
                         <div className="users-tags">
                           {u.groups.map((g) => (
-                            <span key={g} className="users-tag">{g}</span>
+                            <GroupBadge key={g} name={g} variant="pill" />
                           ))}
                         </div>
                       ) : (

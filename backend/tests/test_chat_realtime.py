@@ -1,12 +1,13 @@
 """Checks for typing, delivery and read receipts over the chat socket."""
 
-from test_app import auth_headers, new_user, promote_to_superuser
+from test_app import auth_headers, make_visible, new_user, promote_to_superuser
 
 
 def _direct_chat(client):
     """Alice (superuser) opens a direct chat with visible Bob."""
     _, alice = new_user(client)
     promote_to_superuser(alice["user_id"])
+    make_visible(client, alice)
     _, bob = new_user(client)
     made_visible = client.put(
         "/chat/me/visibility",
@@ -126,6 +127,45 @@ def test_offline_recipient_is_not_marked_delivered_until_read(client):
     convo = _conversation(client, alice["access_token"], conversation_id)
     assert convo["other_last_delivered_at"] is not None
     assert convo["other_last_read_at"] is not None
+
+
+def test_message_is_blocked_when_visibility_no_longer_matches(client):
+    alice, bob, conversation_id = _direct_chat(client)
+
+    convo = _conversation(client, alice["access_token"], conversation_id)
+    assert convo["can_send"] is True
+    assert convo["send_block_reason"] is None
+
+    # Bob hides his profile: the two users no longer match.
+    make_visible(client, bob, visibility="nobody")
+
+    convo = _conversation(client, alice["access_token"], conversation_id)
+    assert convo["can_send"] is False
+    assert convo["send_block_reason"]
+
+    with client.websocket_connect(
+        f"/chat/ws?ticket={_ws_ticket(client, alice['access_token'])}"
+    ) as alice_ws:
+        alice_ws.send_json(
+            {
+                "type": "message",
+                "conversation_id": conversation_id,
+                "content": "blocked hello",
+                "client_id": "blocked-1",
+            }
+        )
+        event = alice_ws.receive_json()
+        assert event["type"] == "error"
+        assert event["client_id"] == "blocked-1"
+        assert "match" in event["detail"].lower()
+
+    # The blocked message was not saved.
+    page = client.get(
+        f"/chat/conversations/{conversation_id}/messages",
+        headers=auth_headers(alice["access_token"]),
+    )
+    assert page.status_code == 200
+    assert page.json()["items"] == []
 
 
 def test_failed_message_echoes_client_id(client):

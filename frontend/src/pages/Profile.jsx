@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { getMyProfile } from "../api/auth";
 import { FormatDate } from "../components/FormatDate";
+import GroupBadge from "../components/GroupBadge";
 import { ShieldCheck } from "lucide-react";
 
 export default function Profile() {
@@ -92,7 +93,7 @@ export default function Profile() {
         ) : (
           <div className="profile-tags">
             {profile.groups.map((g) => (
-              <span key={g} className="profile-tag">{g}</span>
+              <GroupBadge key={g} name={g} variant="pill" />
             ))}
           </div>
         )}

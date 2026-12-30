@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from typing_extensions import Annotated
 
+from app import cache
 from app.auth.permissions import IsAuthenticated
 from app.database import get_async_session
-from app.models import Region, User, VisibilityLevel
+from app.models import ConversationMember, Region, User, VisibilityLevel
 from app.schemas import HealthResponse, MyVisibilityOut, RegionOut, VisibilityUpdate
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -105,5 +106,27 @@ async def update_my_visibility(
         ) from None
 
     await session.refresh(user, attribute_names=["visibility", "regions"])
+
+    # The chat list stores can_send, so clear the cache of this user and of
+    # every user who shares a conversation with them.
+    conv_ids = (
+        await session.scalars(
+            select(ConversationMember.conversation_id).where(
+                ConversationMember.user_id == user.id
+            )
+        )
+    ).all()
+    affected_users = {user.id}
+    if conv_ids:
+        partner_ids = (
+            await session.scalars(
+                select(ConversationMember.user_id).where(
+                    ConversationMember.conversation_id.in_(conv_ids)
+                )
+            )
+        ).all()
+        affected_users.update(partner_ids)
+    await cache.invalidate_conversations(affected_users)
+
     return {"visibility": user.visibility.value, "regions": user.regions}
 

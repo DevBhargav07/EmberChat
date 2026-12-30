@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { X } from "lucide-react";
 import { getAllGroups, updateUserGroups } from "../api/auth";
 import { getErrorMessage } from "@/api/errors";
+import GroupBadge from "./GroupBadge";
 
 export default function EditUserGroupsModal({ user, onClose, onSaved }) {
   const [allGroups, setAllGroups] = useState([]);
@@ -77,7 +78,7 @@ export default function EditUserGroupsModal({ user, onClose, onSaved }) {
                   checked={selectedIds.includes(g.id)}
                   onChange={() => toggleGroup(g.id)}
                 />
-                {g.name}
+                <GroupBadge name={g.name} variant="plain" />
               </label>
             ))}
           </div>
