@@ -19,7 +19,7 @@ const NAV_ITEMS = [
   { to: "/users", label: "Users", icon: Users, permission: "view_users" },
   { to: "/chat", label: "Chat", icon: MessageCircle, permission: null, end: true },
   { to: "/chat/visibility", label: "Visibility", icon: Eye, permission: null },
-  { to: "/admin/regions", label: "Regions", icon: Globe, permission: "add_regions" },
+  { to: "/regions", label: "Regions", icon: Globe, permission: null },
   { to: "/admin/groups", label: "Groups & Permissions", icon: ShieldCheck, permission: "change_groups" },
 ];
 

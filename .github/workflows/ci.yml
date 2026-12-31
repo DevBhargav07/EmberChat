@@ -156,7 +156,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
-      - name: Apply SQLite migrations
+      - name: Apply migrations
         run: alembic upgrade head
 
       - name: Tests against Postgres

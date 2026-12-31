@@ -125,6 +125,10 @@ export default function Login() {
             </div>
           </div>
 
+          <div className="auth-forgot-row">
+            <Link to="/forgot-password">Forgot password?</Link>
+          </div>
+
           <button type="submit" disabled={loading} className="auth-btn">
             <LogIn size={16} />
             {loading ? "Signing in..." : "Sign in"}

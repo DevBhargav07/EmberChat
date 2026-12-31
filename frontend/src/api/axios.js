@@ -33,7 +33,10 @@ api.interceptors.response.use(
   (error) => {
     const status = error.response?.status;
     const url = error.config?.url || "";
-    const isAuthCall = url.includes("/auth/login") || url.includes("/auth/register");
+    const isAuthCall =
+      url.includes("/auth/login") ||
+      url.includes("/auth/register") ||
+      url.includes("/auth/password-reset");
 
     if (status === 401 && !isAuthCall && !redirecting) {
       redirecting = true;

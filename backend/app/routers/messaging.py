@@ -531,7 +531,7 @@ async def create_chat_ticket(current_user=Depends(IsAuthenticated())):
     access token never ends up in URLs, proxy logs or the browser history.
     """
     return {
-        "ticket": create_ws_ticket(current_user.id),
+        "ticket": create_ws_ticket(current_user.id, current_user.token_version),
         "expires_in": WS_TICKET_EXPIRE_SECONDS,
     }
 
@@ -553,7 +553,10 @@ async def _user_from_ticket(ticket: str, session: AsyncSession):
         user_id = int(payload.get("sub"))
     except (TypeError, ValueError):
         return None
-    return await session.get(User, user_id)
+    user = await session.get(User, user_id)
+    if user is None or payload.get("ver", 0) != user.token_version:
+        return None  # ticket issued before a password reset
+    return user
 
 
 async def _send_error(websocket: WebSocket, detail: str, client_id: Optional[str] = None) -> None:

@@ -44,6 +44,35 @@ class UserRegion(Base):
         Index("ix_user_regions_region_id", "region_id"),
     )
 
+#--------------------------------- Region Request Table --------------------------------------
+class RegionRequest(Base):
+    """A normal user asks a superuser to create a new region."""
+
+    __tablename__ = "region_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    requested_by_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    region_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("regions.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_by_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    review_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_region_requests_status", "status"),
+        Index("ix_region_requests_requested_by_id", "requested_by_id"),
+    )
+
+
 #--------------------------------- User Table -----------------------------------------------
 class User(Base):
     __tablename__ = "users"
@@ -54,6 +83,9 @@ class User(Base):
     password: Mapped[str] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(default=True)
     is_superuser: Mapped[bool] = mapped_column(default=False)
+    # Bumped on password reset. Access tokens and WebSocket tickets carry the
+    # value they were issued with, so older sessions stop working at once.
+    token_version: Mapped[int] = mapped_column(default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     # many-to-many User <-> Group, through the UserGroup association table
@@ -83,6 +115,24 @@ class User(Base):
     def hash_password(password: str) -> str:
         prehash = hashlib.sha256(password.encode()).hexdigest()  # nosec B324
         return pwd_context.hash(prehash)
+
+
+#--------------------------------- Password Reset Tokens --------------------------------------
+class PasswordResetToken(Base):
+    """Single-use token sent by email so a user can set a new password."""
+
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    # Only the SHA-256 hash of the token is stored. A database leak cannot be
+    # used to reset passwords.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 #---------------------------------- Permission Table ---------------------------------

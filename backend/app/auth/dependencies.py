@@ -38,6 +38,13 @@ async def get_current_user(session: SessionDep, token: str = Depends(oauth2_sche
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account is inactive")
+    if payload.get("ver", 0) != user.token_version:
+        # The password was reset after this token was issued.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired. Please log in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     # Every log line of this request now carries the user id.
     user_id_var.set(user.id)

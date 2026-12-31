@@ -26,7 +26,12 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
-from app.rate_limit import login_limiter, register_limiter  # noqa: E402
+from app.rate_limit import (  # noqa: E402
+    login_limiter,
+    password_reset_confirm_limiter,
+    password_reset_limiter,
+    register_limiter,
+)
 
 
 @pytest.fixture(scope="session")
@@ -43,4 +48,6 @@ def reset_rate_limiters():
     """Limiter state is process-global; keep tests independent."""
     login_limiter._hits.clear()
     register_limiter._hits.clear()
+    password_reset_limiter._hits.clear()
+    password_reset_confirm_limiter._hits.clear()
     yield

@@ -23,6 +23,21 @@ export const registerUser = (username, email, password) => {
   return api.post("/auth/register", { username, email, password });
 };
 
+export const requestPasswordReset = (email) => {
+  return api.post("/auth/password-reset/request", { email });
+};
+
+export const validatePasswordResetToken = (token) => {
+  return api.get("/auth/password-reset/validate", { params: { token } });
+};
+
+export const confirmPasswordReset = (token, newPassword) => {
+  return api.post("/auth/password-reset/confirm", {
+    token,
+    new_password: newPassword,
+  });
+};
+
 // Fetches the list of all users. Requires a valid JWT — the axios
 // interceptor in ./axios.js attaches it automatically.
 // Expected response: an array like
@@ -84,6 +99,15 @@ export const updateUserSuperuserStatus = (userId, isSuperuser) =>
   api.put(`/users/${userId}/superuser`, { is_superuser: isSuperuser });
 
 export const getRegions = () => api.get("chat/regions");
+export const createRegion = (name) => api.post("/chat/regions", { name });
 export const getMyVisibility = () => api.get("chat/me/visibility");
 export const updateMyVisibility = (visibility, regionIds) =>
   api.put("/chat/me/visibility", { visibility, region_ids: regionIds });
+
+export const getRegionRequests = () => api.get("/chat/region-requests");
+export const createRegionRequest = (name, reason) =>
+  api.post("/chat/region-requests", { name, reason: reason || null });
+export const approveRegionRequest = (requestId) =>
+  api.post(`/chat/region-requests/${requestId}/approve`);
+export const rejectRegionRequest = (requestId, note) =>
+  api.post(`/chat/region-requests/${requestId}/reject`, { note: note || null });

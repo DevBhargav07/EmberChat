@@ -9,6 +9,8 @@ import Sidebar from "./components/Sidebar";
 
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
 import Dashboard from "./pages/Dashboard";
 import Users from "./pages/Users";
 import NotFound from "./pages/NotFound";
@@ -19,6 +21,7 @@ import GroupsAdmin from "./pages/GroupsAdmin";
 import RequirePermission from "./components/RequirePermission";
 import RequirePermissionOrSelf from "./components/RequirePermissionorSelf";
 import VisibilitySettings from "./pages/VisibilitySettings";
+import Regions from "./pages/Regions";
 import Chat from "./pages/Chat";
 
 // Every logged-in page (Dashboard, Users, ...) gets wrapped in this:
@@ -52,6 +55,8 @@ function App() {
             <Route path="/signin" element={<Login />} />
             <Route path="/signup" element={<Register />} />
             <Route path="/register" element={<Register />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
 
             <Route
               path="/dashboard"
@@ -128,11 +133,21 @@ function App() {
               }
             />
             <Route
+              path="/regions"
+              element={
+                <ProtectedRoute>
+                  <AppLayout>
+                    <Regions />
+                  </AppLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/admin/regions"
               element={
                 <ProtectedRoute>
                   <AppLayout>
-                    <VisibilitySettings />
+                    <Regions />
                   </AppLayout>
                 </ProtectedRoute>
               }
@@ -142,7 +157,7 @@ function App() {
               element={
                 <ProtectedRoute>
                   <AppLayout>
-                    <VisibilitySettings />
+                    <Regions />
                   </AppLayout>
                 </ProtectedRoute>
               }

@@ -1,0 +1,368 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Globe, MapPin, Plus, Check, X, Clock, Send } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import {
+  getRegions,
+  createRegion,
+  getRegionRequests,
+  createRegionRequest,
+  approveRegionRequest,
+  rejectRegionRequest,
+} from "../api/auth";
+import { getErrorMessage } from "@/api/errors";
+
+const STATUS_LABEL = {
+  pending: "Pending",
+  approved: "Approved",
+  rejected: "Rejected",
+};
+
+export default function Regions() {
+  const { isSuperuser } = useAuth();
+  const [regions, setRegions] = useState([]);
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const [regionName, setRegionName] = useState("");
+  const [creatingRegion, setCreatingRegion] = useState(false);
+
+  const [requestName, setRequestName] = useState("");
+  const [requestReason, setRequestReason] = useState("");
+  const [sendingRequest, setSendingRequest] = useState(false);
+  const [busyRequestId, setBusyRequestId] = useState(null);
+
+  const refresh = async () => {
+    try {
+      const [regionsRes, requestsRes] = await Promise.all([
+        getRegions(),
+        getRegionRequests(),
+      ]);
+      setRegions(regionsRes.data || []);
+      setRequests(requestsRes.data || []);
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to load regions"));
+    }
+  };
+
+  useEffect(() => {
+    let ignore = false;
+
+    const load = async () => {
+      try {
+        const [regionsRes, requestsRes] = await Promise.all([
+          getRegions(),
+          getRegionRequests(),
+        ]);
+        if (!ignore) {
+          setRegions(regionsRes.data || []);
+          setRequests(requestsRes.data || []);
+        }
+      } catch (error) {
+        if (!ignore) {
+          toast.error(getErrorMessage(error, "Failed to load regions"));
+        }
+      } finally {
+        if (!ignore) setLoading(false);
+      }
+    };
+
+    load();
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  const handleCreateRegion = async () => {
+    const name = regionName.trim();
+    if (name.length < 2) {
+      toast.error("Region name must be at least 2 characters");
+      return;
+    }
+    setCreatingRegion(true);
+    try {
+      await createRegion(name);
+      toast.success(`Region "${name}" created`);
+      setRegionName("");
+      await refresh();
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to create region"));
+    } finally {
+      setCreatingRegion(false);
+    }
+  };
+
+  const handleRequestRegion = async () => {
+    const name = requestName.trim();
+    if (name.length < 2) {
+      toast.error("Region name must be at least 2 characters");
+      return;
+    }
+    setSendingRequest(true);
+    try {
+      await createRegionRequest(name, requestReason.trim());
+      toast.success("Request sent to a superuser");
+      setRequestName("");
+      setRequestReason("");
+      await refresh();
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to send region request"));
+    } finally {
+      setSendingRequest(false);
+    }
+  };
+
+  const handleApprove = async (request) => {
+    if (!window.confirm(`Create region "${request.name}" and approve this request?`)) return;
+    setBusyRequestId(request.id);
+    try {
+      await approveRegionRequest(request.id);
+      toast.success(`Region "${request.name}" created`);
+      await refresh();
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to approve request"));
+    } finally {
+      setBusyRequestId(null);
+    }
+  };
+
+  const handleReject = async (request) => {
+    if (!window.confirm(`Reject the request for "${request.name}"?`)) return;
+    setBusyRequestId(request.id);
+    try {
+      await rejectRegionRequest(request.id);
+      toast.success("Request rejected");
+      await refresh();
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to reject request"));
+    } finally {
+      setBusyRequestId(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="page-content">
+        <div className="users-loading">
+          <div className="visibility-spinner" />
+          <p>Loading regions...</p>
+        </div>
+      </div>
+    );
+  }
+
+  const pendingRequests = requests.filter((r) => r.status === "pending");
+  const reviewedRequests = requests.filter((r) => r.status !== "pending");
+
+  return (
+    <div className="page-content regions-page">
+      <div className="regions-page-header">
+        <div className="regions-page-title">
+          <span className="regions-page-icon">
+            <Globe size={22} />
+          </span>
+          <div>
+            <h1>Regions</h1>
+            <p className="visibility-subtitle">
+              {isSuperuser
+                ? "Create new regions and review requests from users."
+                : "See all regions. Ask a superuser to create a new region."}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Existing regions */}
+      <div className="profile-section">
+        <h2>Available regions</h2>
+        {regions.length === 0 ? (
+          <p className="profile-empty">No regions yet.</p>
+        ) : (
+          <div className="region-manage-grid">
+            {regions.map((region) => (
+              <div key={region.id} className="region-manage-chip">
+                <MapPin size={15} />
+                <span>{region.name}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {isSuperuser ? (
+        <>
+          {/* Superuser: create region directly */}
+          <div className="profile-section">
+            <h2>Create a new region</h2>
+            <div className="admin-form-card">
+              <input
+                type="text"
+                className="admin-input"
+                placeholder="Region name (for example: Bengaluru)"
+                value={regionName}
+                onChange={(e) => setRegionName(e.target.value)}
+              />
+              <div className="admin-submit-row">
+                <button
+                  type="button"
+                  className="modal-btn-primary"
+                  onClick={handleCreateRegion}
+                  disabled={creatingRegion}
+                >
+                  <Plus size={15} />
+                  {creatingRegion ? "Creating..." : "Create region"}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Superuser: pending requests */}
+          <div className="profile-section">
+            <h2>Pending requests</h2>
+            {pendingRequests.length === 0 ? (
+              <p className="profile-empty">No pending requests.</p>
+            ) : (
+              <div className="region-request-list">
+                {pendingRequests.map((request) => (
+                  <div key={request.id} className="region-request-card">
+                    <div className="region-request-body">
+                      <div className="region-request-title">
+                        <span>{request.name}</span>
+                        <span className="region-status-badge status-pending">
+                          <Clock size={12} />
+                          {STATUS_LABEL[request.status]}
+                        </span>
+                      </div>
+                      {request.reason && (
+                        <p className="region-request-reason">{request.reason}</p>
+                      )}
+                      <span className="region-request-meta">
+                        Requested by {request.requested_by_username}
+                      </span>
+                    </div>
+                    <div className="region-request-actions">
+                      <button
+                        type="button"
+                        className="region-action-btn approve"
+                        onClick={() => handleApprove(request)}
+                        disabled={busyRequestId === request.id}
+                      >
+                        <Check size={14} />
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        className="region-action-btn reject"
+                        onClick={() => handleReject(request)}
+                        disabled={busyRequestId === request.id}
+                      >
+                        <X size={14} />
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {reviewedRequests.length > 0 && (
+            <div className="profile-section">
+              <h2>Request history</h2>
+              <div className="region-request-list">
+                {reviewedRequests.map((request) => (
+                  <div key={request.id} className="region-request-card">
+                    <div className="region-request-body">
+                      <div className="region-request-title">
+                        <span>{request.name}</span>
+                        <span className={`region-status-badge status-${request.status}`}>
+                          {STATUS_LABEL[request.status] || request.status}
+                        </span>
+                      </div>
+                      {request.reason && (
+                        <p className="region-request-reason">{request.reason}</p>
+                      )}
+                      <span className="region-request-meta">
+                        Requested by {request.requested_by_username}
+                        {request.reviewed_by_username
+                          ? ` · Reviewed by ${request.reviewed_by_username}`
+                          : ""}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {/* Normal user: ask a superuser */}
+          <div className="profile-section">
+            <h2>Request a new region</h2>
+            <div className="admin-form-card">
+              <input
+                type="text"
+                className="admin-input"
+                placeholder="Region name (for example: Bengaluru)"
+                value={requestName}
+                onChange={(e) => setRequestName(e.target.value)}
+              />
+              <textarea
+                className="admin-input region-request-textarea"
+                rows={3}
+                placeholder="Why do you need this region? (optional)"
+                value={requestReason}
+                onChange={(e) => setRequestReason(e.target.value)}
+              />
+              <div className="admin-submit-row">
+                <button
+                  type="button"
+                  className="modal-btn-primary"
+                  onClick={handleRequestRegion}
+                  disabled={sendingRequest}
+                >
+                  <Send size={15} />
+                  {sendingRequest ? "Sending..." : "Send request"}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="profile-section">
+            <h2>My requests</h2>
+            {requests.length === 0 ? (
+              <p className="profile-empty">You have not sent any region requests yet.</p>
+            ) : (
+              <div className="region-request-list">
+                {requests.map((request) => (
+                  <div key={request.id} className="region-request-card">
+                    <div className="region-request-body">
+                      <div className="region-request-title">
+                        <span>{request.name}</span>
+                        <span className={`region-status-badge status-${request.status}`}>
+                          {STATUS_LABEL[request.status] || request.status}
+                        </span>
+                      </div>
+                      {request.reason && (
+                        <p className="region-request-reason">{request.reason}</p>
+                      )}
+                      {request.review_note && (
+                        <p className="region-request-reason">
+                          Note: {request.review_note}
+                        </p>
+                      )}
+                      <span className="region-request-meta">
+                        Sent {new Date(request.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
