@@ -183,21 +183,23 @@ def test_message_is_blocked_when_regions_no_longer_match(client):
     assert page.json()["items"] == []
 
 
-def test_everyone_user_can_send_to_regional_user(client):
+def test_public_user_cannot_send_to_regional_user_without_shared_region(client):
     alice, bob, conversation_id = _direct_chat(client)
 
     europe = _region_id(client, alice["access_token"])
     # alice stays public (everyone), bob becomes regional.
     make_visible(client, bob, visibility="region", region_ids=[europe])
 
-    # alice can discover bob even without a shared region.
+    # alice has no regions, so bob does not accept her: no shared region.
     people = client.get("/chat/users", headers=auth_headers(alice["access_token"])).json()
-    assert any(person["id"] == bob["user_id"] for person in people)
+    assert all(person["id"] != bob["user_id"] for person in people)
 
     alice_convo = _conversation(client, alice["access_token"], conversation_id)
     bob_convo = _conversation(client, bob["access_token"], conversation_id)
-    assert alice_convo["can_send"] is True
-    assert bob_convo["can_send"] is True
+    assert alice_convo["can_send"] is False
+    assert bob_convo["can_send"] is False
+    assert "region" in alice_convo["send_block_reason"].lower()
+    assert "region" in bob_convo["send_block_reason"].lower()
 
     with client.websocket_connect(
         f"/chat/ws?ticket={_ws_ticket(client, alice['access_token'])}"
@@ -211,8 +213,16 @@ def test_everyone_user_can_send_to_regional_user(client):
             }
         )
         event = alice_ws.receive_json()
-        assert event["type"] == "message"
-        assert event["message"]["content"] == "hello regional"
+        assert event["type"] == "error"
+        assert event["client_id"] == "public-1"
+        assert "region" in event["detail"].lower()
+
+    page = client.get(
+        f"/chat/conversations/{conversation_id}/messages",
+        headers=auth_headers(alice["access_token"]),
+    )
+    assert page.status_code == 200
+    assert page.json()["items"] == []
 
 
 def test_hidden_user_blocks_regional_partner(client):

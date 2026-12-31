@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { MessageCircle, Search, Settings2, Users } from "lucide-react";
+import { AlertCircle, MessageCircle, Search, Settings2, Users } from "lucide-react";
 import Avatar from "./Avatar";
 import { formatTime, truncate } from "./chatUtils";
 
@@ -119,6 +119,15 @@ export default function ConversationList({
                   <div className="chat-item-body">
                     <div className="chat-item-top">
                       <span className="chat-item-name">{c.other_user.username}</span>
+                      {c.can_send === false && (
+                        <span
+                          className="chat-item-blocked"
+                          title={c.send_block_reason || "Sending is blocked"}
+                          aria-label="Sending is blocked"
+                        >
+                          <AlertCircle size={13} />
+                        </span>
+                      )}
                       {last && (
                         <span
                           className={`chat-item-time ${

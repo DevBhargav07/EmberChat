@@ -339,7 +339,7 @@ export default function VisibilitySettings() {
           )}
 
           {/* Region Chips / Badges Grid */}
-          <div className="regions-grid">
+          <div className="regions-grid nice-scroll regions-grid-scroll">
             {filteredRegions.map((region) => {
               const isSelected = selectedRegionIds.includes(region.id);
               return (

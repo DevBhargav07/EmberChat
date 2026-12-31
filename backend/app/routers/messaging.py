@@ -9,7 +9,7 @@ from typing_extensions import Annotated
 
 from fastapi import Depends, APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 import jwt
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, false, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, aliased
 
@@ -57,31 +57,47 @@ def _now() -> datetime:
 #---------------------------------- helpers ----------------------------------------
 
 async def _discoverable_stmt(session: AsyncSession, me):
-    """Users that 'me' is allowed to see.
+    """Users that 'me' can see in People: only users that messages are allowed with.
 
-    A public (Everyone) user can see everyone except hidden users. Other
-    users see everyone, plus regional users who share at least one region.
+    - Hidden users see only public users (sending stays blocked until they
+      choose Everyone or Regional visibility).
+    - Regional users see only regional users who share at least one region.
+    - Public (Everyone) users see other public users, and regional users only
+      when they share a region (Everyone normally clears regions).
     """
-    if me.visibility == VisibilityLevel.everyone:
+    if me.visibility == VisibilityLevel.nobody:
         return select(User).where(
             User.id != me.id,
             User.is_active.is_(True),
-            User.visibility != VisibilityLevel.nobody,
+            User.visibility == VisibilityLevel.everyone,
         )
 
     my_region_ids = (
         await session.scalars(select(UserRegion.region_id).where(UserRegion.user_id == me.id))
     ).all()
 
-    visible = User.visibility == VisibilityLevel.everyone
-
+    shared_region_users = None
     if my_region_ids:
-        users_in_my_regions = select(UserRegion.user_id).where(
+        shared_region_users = select(UserRegion.user_id).where(
             UserRegion.region_id.in_(my_region_ids)
         )
-        visible = or_(
-            visible,
-            and_(User.visibility == VisibilityLevel.region, User.id.in_(users_in_my_regions)),
+
+    if me.visibility == VisibilityLevel.everyone:
+        visible = User.visibility == VisibilityLevel.everyone
+        if shared_region_users is not None:
+            visible = or_(
+                visible,
+                and_(
+                    User.visibility == VisibilityLevel.region,
+                    User.id.in_(shared_region_users),
+                ),
+            )
+    elif shared_region_users is None:
+        visible = false()
+    else:
+        visible = and_(
+            User.visibility == VisibilityLevel.region,
+            User.id.in_(shared_region_users),
         )
     return select(User).where(User.id != me.id, User.is_active.is_(True), visible)
 
@@ -128,15 +144,11 @@ def _block_reason(
 ) -> Optional[str]:
     """Why messages between the two users are blocked, or None if they can send.
 
-    - Everyone (public) can send and receive with anyone.
-    - Two regional users need at least one shared region.
-    - A hidden (nobody) user blocks the chat unless the other user is public.
+    - A hidden (nobody) user cannot send or receive.
+    - A regional user can send and receive only with users in a shared region.
+      The other user's Everyone (public) visibility does not skip this check.
+    - Two Everyone (public) users can always chat with each other.
     """
-    if (
-        me.visibility == VisibilityLevel.everyone
-        or other.visibility == VisibilityLevel.everyone
-    ):
-        return None
     if me.visibility == VisibilityLevel.nobody:
         return (
             "Your profile is hidden. Choose Everyone or Regional visibility "
@@ -147,10 +159,16 @@ def _block_reason(
             f"{other.username} has hidden their profile, "
             "so messages cannot be sent right now."
         )
-    if not (my_region_ids & other_region_ids):
+    shared_region = my_region_ids & other_region_ids
+    if me.visibility == VisibilityLevel.region and not shared_region:
         return (
             f"Your regions do not match {other.username}'s regions. "
             "Add a shared region to send messages."
+        )
+    if other.visibility == VisibilityLevel.region and not shared_region:
+        return (
+            f"{other.username} accepts messages only from their regions, "
+            "and your regions do not match. Add a shared region to send messages."
         )
     return None
 

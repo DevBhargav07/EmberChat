@@ -11,6 +11,7 @@ import {
   rejectRegionRequest,
 } from "../api/auth";
 import { getErrorMessage } from "@/api/errors";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 const STATUS_LABEL = {
   pending: "Pending",
@@ -31,6 +32,7 @@ export default function Regions() {
   const [requestReason, setRequestReason] = useState("");
   const [sendingRequest, setSendingRequest] = useState(false);
   const [busyRequestId, setBusyRequestId] = useState(null);
+  const [reviewTarget, setReviewTarget] = useState(null);
 
   const refresh = async () => {
     try {
@@ -112,29 +114,27 @@ export default function Regions() {
     }
   };
 
-  const handleApprove = async (request) => {
-    if (!window.confirm(`Create region "${request.name}" and approve this request?`)) return;
+  const confirmReview = async () => {
+    if (!reviewTarget) return;
+    const { action, request } = reviewTarget;
     setBusyRequestId(request.id);
     try {
-      await approveRegionRequest(request.id);
-      toast.success(`Region "${request.name}" created`);
+      if (action === "approve") {
+        await approveRegionRequest(request.id);
+        toast.success(`Region "${request.name}" created`);
+      } else {
+        await rejectRegionRequest(request.id);
+        toast.success(`Request for "${request.name}" rejected`);
+      }
+      setReviewTarget(null);
       await refresh();
     } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to approve request"));
-    } finally {
-      setBusyRequestId(null);
-    }
-  };
-
-  const handleReject = async (request) => {
-    if (!window.confirm(`Reject the request for "${request.name}"?`)) return;
-    setBusyRequestId(request.id);
-    try {
-      await rejectRegionRequest(request.id);
-      toast.success("Request rejected");
-      await refresh();
-    } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to reject request"));
+      toast.error(
+        getErrorMessage(
+          error,
+          action === "approve" ? "Failed to approve request" : "Failed to reject request"
+        )
+      );
     } finally {
       setBusyRequestId(null);
     }
@@ -178,7 +178,7 @@ export default function Regions() {
         {regions.length === 0 ? (
           <p className="profile-empty">No regions yet.</p>
         ) : (
-          <div className="region-manage-grid">
+          <div className="region-manage-grid nice-scroll">
             {regions.map((region) => (
               <div key={region.id} className="region-manage-chip">
                 <MapPin size={15} />
@@ -195,13 +195,20 @@ export default function Regions() {
           <div className="profile-section">
             <h2>Create a new region</h2>
             <div className="admin-form-card">
-              <input
-                type="text"
-                className="admin-input"
-                placeholder="Region name (for example: Bengaluru)"
-                value={regionName}
-                onChange={(e) => setRegionName(e.target.value)}
-              />
+              <div className="admin-field">
+                <label className="admin-field-label" htmlFor="new-region-name">
+                  Region name
+                </label>
+                <input
+                  id="new-region-name"
+                  type="text"
+                  className="admin-input"
+                  placeholder="Region name (for example: Bengaluru)"
+                  value={regionName}
+                  onChange={(e) => setRegionName(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleCreateRegion()}
+                />
+              </div>
               <div className="admin-submit-row">
                 <button
                   type="button"
@@ -244,7 +251,7 @@ export default function Regions() {
                       <button
                         type="button"
                         className="region-action-btn approve"
-                        onClick={() => handleApprove(request)}
+                        onClick={() => setReviewTarget({ action: "approve", request })}
                         disabled={busyRequestId === request.id}
                       >
                         <Check size={14} />
@@ -253,7 +260,7 @@ export default function Regions() {
                       <button
                         type="button"
                         className="region-action-btn reject"
-                        onClick={() => handleReject(request)}
+                        onClick={() => setReviewTarget({ action: "reject", request })}
                         disabled={busyRequestId === request.id}
                       >
                         <X size={14} />
@@ -301,20 +308,32 @@ export default function Regions() {
           <div className="profile-section">
             <h2>Request a new region</h2>
             <div className="admin-form-card">
-              <input
-                type="text"
-                className="admin-input"
-                placeholder="Region name (for example: Bengaluru)"
-                value={requestName}
-                onChange={(e) => setRequestName(e.target.value)}
-              />
-              <textarea
-                className="admin-input region-request-textarea"
-                rows={3}
-                placeholder="Why do you need this region? (optional)"
-                value={requestReason}
-                onChange={(e) => setRequestReason(e.target.value)}
-              />
+              <div className="admin-field">
+                <label className="admin-field-label" htmlFor="request-region-name">
+                  Region name
+                </label>
+                <input
+                  id="request-region-name"
+                  type="text"
+                  className="admin-input"
+                  placeholder="Region name (for example: Bengaluru)"
+                  value={requestName}
+                  onChange={(e) => setRequestName(e.target.value)}
+                />
+              </div>
+              <div className="admin-field">
+                <label className="admin-field-label" htmlFor="request-region-reason">
+                  Reason (optional)
+                </label>
+                <textarea
+                  id="request-region-reason"
+                  className="admin-input region-request-textarea"
+                  rows={3}
+                  placeholder="Why do you need this region?"
+                  value={requestReason}
+                  onChange={(e) => setRequestReason(e.target.value)}
+                />
+              </div>
               <div className="admin-submit-row">
                 <button
                   type="button"
@@ -363,6 +382,23 @@ export default function Regions() {
           </div>
         </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(reviewTarget)}
+        title="Review region request"
+        message={
+          reviewTarget
+            ? reviewTarget.action === "approve"
+              ? `Create region "${reviewTarget.request.name}" and approve this request?`
+              : `Reject the request for "${reviewTarget.request.name}"?`
+            : ""
+        }
+        confirmLabel={reviewTarget?.action === "approve" ? "Approve" : "Reject"}
+        tone={reviewTarget?.action === "approve" ? "success" : "danger"}
+        busy={Boolean(reviewTarget) && busyRequestId === reviewTarget.request.id}
+        onConfirm={confirmReview}
+        onCancel={() => !busyRequestId && setReviewTarget(null)}
+      />
     </div>
   );
 }

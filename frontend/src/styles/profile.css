@@ -392,7 +392,10 @@
 .admin-submit-row {
   display: flex;
   justify-content: flex-end;
-  margin-top: 14px;
+  gap: 10px;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 /* ==========================================================================

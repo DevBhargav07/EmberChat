@@ -1,6 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Trash2, Plus, ChevronDown, ChevronUp } from "lucide-react";
+import {
+  Trash2,
+  Plus,
+  ChevronDown,
+  ChevronUp,
+  ShieldCheck,
+  KeyRound,
+  Check,
+  X,
+} from "lucide-react";
 import {
   getGroupsDetailed,
   createGroup,
@@ -10,6 +19,7 @@ import {
 } from "../api/auth";
 import { getErrorMessage } from "@/api/errors";
 import GroupBadge from "../components/GroupBadge";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 export default function GroupsAdmin() {
   const [groups, setGroups] = useState([]);
@@ -20,9 +30,13 @@ export default function GroupsAdmin() {
   const [newGroupPermIds, setNewGroupPermIds] = useState([]);
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [showGroupPerms, setShowGroupPerms] = useState(false);
+  const [permFilter, setPermFilter] = useState("");
 
   const [newPerm, setNewPerm] = useState({ codename: "", name: "", model_name: "", description: "" });
   const [creatingPerm, setCreatingPerm] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingGroup, setDeletingGroup] = useState(false);
 
   const load = async () => {
     try {
@@ -43,6 +57,16 @@ export default function GroupsAdmin() {
     load();
   }, []);
 
+  const filteredPermissions = useMemo(() => {
+    const term = permFilter.trim().toLowerCase();
+    if (!term) return allPermissions;
+    return allPermissions.filter(
+      (p) =>
+        p.codename?.toLowerCase().includes(term) ||
+        p.name?.toLowerCase().includes(term)
+    );
+  }, [allPermissions, permFilter]);
+
   const toggleNewGroupPerm = (permId) => {
     setNewGroupPermIds((prev) =>
       prev.includes(permId) ? prev.filter((id) => id !== permId) : [...prev, permId]
@@ -57,25 +81,31 @@ export default function GroupsAdmin() {
     setCreatingGroup(true);
     try {
       await createGroup(newGroupName.trim(), newGroupPermIds);
-      toast.success(`Group "${newGroupName}" created`);
+      toast.success(`Group "${newGroupName.trim()}" created`);
       setNewGroupName("");
       setNewGroupPermIds([]);
+      setShowGroupPerms(false);
+      setPermFilter("");
       load();
     } catch (error) {
-      toast.error(getErrorMessage(error.response?.data?.detail, "Failed to create group"));
+      toast.error(getErrorMessage(error, "Failed to create group"));
     } finally {
       setCreatingGroup(false);
     }
   };
 
-  const handleDeleteGroup = async (groupId, groupName) => {
-    if (!window.confirm(`Delete group "${groupName}"? This cannot be undone.`)) return;
+  const confirmDeleteGroup = async () => {
+    if (!deleteTarget) return;
+    setDeletingGroup(true);
     try {
-      await deleteGroup(groupId);
-      toast.success(`Deleted "${groupName}"`);
-      setGroups((prev) => prev.filter((g) => g.id !== groupId));
+      await deleteGroup(deleteTarget.id);
+      toast.success(`Deleted "${deleteTarget.name}"`);
+      setGroups((prev) => prev.filter((g) => g.id !== deleteTarget.id));
+      setDeleteTarget(null);
     } catch (error) {
-      toast.error(getErrorMessage(error.response?.data?.detail, "Failed to delete group"));
+      toast.error(getErrorMessage(error, "Failed to delete group"));
+    } finally {
+      setDeletingGroup(false);
     }
   };
 
@@ -92,25 +122,49 @@ export default function GroupsAdmin() {
         newPerm.model_name.trim(),
         newPerm.description.trim() || null
       );
-      toast.success(`Permission "${newPerm.codename}" created`);
+      toast.success(`Permission "${newPerm.codename.trim()}" created`);
       setNewPerm({ codename: "", name: "", model_name: "", description: "" });
       load();
     } catch (error) {
-      toast.error(getErrorMessage(error.response?.data?.detail, "Failed to create permission"));
+      toast.error(getErrorMessage(error, "Failed to create permission"));
     } finally {
       setCreatingPerm(false);
     }
   };
 
-  if (loading) return <div className="page-content">Loading...</div>;
+  if (loading) {
+    return (
+      <div className="page-content">
+        <div className="users-loading">
+          <div className="visibility-spinner" />
+          <p>Loading groups...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="page-content">
-      <h1>Groups & Permissions</h1>
+    <div className="page-content groups-admin-page">
+      <div className="regions-page-header">
+        <div className="regions-page-title">
+          <span className="regions-page-icon groups-page-icon">
+            <ShieldCheck size={22} />
+          </span>
+          <div>
+            <h1>Groups &amp; Permissions</h1>
+            <p className="visibility-subtitle">
+              Review existing groups, create new groups, and define permissions.
+            </p>
+          </div>
+        </div>
+      </div>
 
       {/* Existing groups */}
       <div className="profile-section">
-        <h2>Existing groups</h2>
+        <div className="section-heading-row">
+          <h2>Existing groups</h2>
+          <span className="section-count-pill">{groups.length} groups</span>
+        </div>
         {groups.length === 0 ? (
           <p className="profile-empty">No groups yet.</p>
         ) : (
@@ -118,11 +172,17 @@ export default function GroupsAdmin() {
             {groups.map((g) => (
               <div key={g.id} className="admin-group-card">
                 <div className="admin-group-card-header">
-                  <GroupBadge name={g.name} variant="plain" />
+                  <div className="admin-group-title">
+                    <GroupBadge name={g.name} variant="plain" />
+                    <span className="admin-group-count">
+                      {g.permissions.length} permission
+                      {g.permissions.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
                   <button
                     className="icon-btn icon-btn-danger"
                     title="Delete group"
-                    onClick={() => handleDeleteGroup(g.id, g.name)}
+                    onClick={() => setDeleteTarget(g)}
                   >
                     <Trash2 size={16} />
                   </button>
@@ -130,9 +190,11 @@ export default function GroupsAdmin() {
                 {g.permissions.length === 0 ? (
                   <p className="profile-empty">No permissions</p>
                 ) : (
-                  <div className="profile-tags">
+                  <div className="profile-tags admin-group-perms nice-scroll">
                     {g.permissions.map((p) => (
-                      <span key={p} className="profile-tag">{p}</span>
+                      <span key={p} className="profile-tag">
+                        {p}
+                      </span>
                     ))}
                   </div>
                 )}
@@ -146,42 +208,93 @@ export default function GroupsAdmin() {
       <div className="profile-section">
         <h2>Create a new group</h2>
         <div className="admin-form-card">
-          <input
-            type="text"
-            placeholder="Group name"
-            value={newGroupName}
-            onChange={(e) => setNewGroupName(e.target.value)}
-            className="admin-input"
-          />
+          <div className="admin-field">
+            <label className="admin-field-label" htmlFor="new-group-name">
+              Group name
+            </label>
+            <input
+              id="new-group-name"
+              type="text"
+              placeholder="For example: Support"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              className="admin-input"
+            />
+          </div>
 
           <button
             type="button"
-            className="admin-collapsible-toggle"
+            className={`admin-collapsible-toggle ${showGroupPerms ? "open" : ""}`}
             onClick={() => setShowGroupPerms((prev) => !prev)}
+            aria-expanded={showGroupPerms}
           >
-            {showGroupPerms ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            {newGroupPermIds.length > 0
-              ? `${newGroupPermIds.length} permission(s) selected`
-              : "Select permissions (optional)"}
+            {showGroupPerms ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            <span>
+              {newGroupPermIds.length > 0
+                ? `${newGroupPermIds.length} permission${newGroupPermIds.length === 1 ? "" : "s"} selected`
+                : "Select permissions (optional)"}
+            </span>
+            {newGroupPermIds.length > 0 && (
+              <span className="admin-collapsible-count">{newGroupPermIds.length}</span>
+            )}
           </button>
 
           {showGroupPerms && (
-            <div className="modal-group-list">
-              {allPermissions.map((p) => (
-                <label key={p.id} className="modal-group-item">
-                  <input
-                    type="checkbox"
-                    checked={newGroupPermIds.includes(p.id)}
-                    onChange={() => toggleNewGroupPerm(p.id)}
-                  />
-                  {p.codename}
-                </label>
-              ))}
+            <div className="perm-picker">
+              {allPermissions.length > 6 && (
+                <input
+                  type="text"
+                  className="admin-input perm-picker-search"
+                  placeholder="Search permissions..."
+                  value={permFilter}
+                  onChange={(e) => setPermFilter(e.target.value)}
+                />
+              )}
+              <div className="perm-picker-scroll nice-scroll">
+                {filteredPermissions.length === 0 ? (
+                  <p className="profile-empty perm-picker-empty">
+                    No permissions match your search.
+                  </p>
+                ) : (
+                  filteredPermissions.map((p) => {
+                    const checked = newGroupPermIds.includes(p.id);
+                    return (
+                      <label
+                        key={p.id}
+                        className={`perm-picker-item ${checked ? "checked" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleNewGroupPerm(p.id)}
+                        />
+                        <span className="perm-picker-codename">{p.codename}</span>
+                        {checked && <Check size={14} className="perm-picker-check" />}
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+              {newGroupPermIds.length > 0 && (
+                <button
+                  type="button"
+                  className="perm-picker-clear"
+                  onClick={() => setNewGroupPermIds([])}
+                >
+                  <X size={13} />
+                  Clear selection
+                </button>
+              )}
             </div>
           )}
 
           <div className="admin-submit-row">
-            <button className="modal-btn-primary" onClick={handleCreateGroup} disabled={creatingGroup}>
+            <button
+              type="button"
+              className="modal-btn-primary"
+              onClick={handleCreateGroup}
+              disabled={creatingGroup}
+            >
               <Plus size={15} />
               {creatingGroup ? "Creating..." : "Create group"}
             </button>
@@ -194,43 +307,87 @@ export default function GroupsAdmin() {
         <h2>Create a new permission</h2>
         <div className="admin-form-card">
           <div className="admin-form-row">
+            <div className="admin-field">
+              <label className="admin-field-label" htmlFor="perm-codename">
+                Codename
+              </label>
+              <input
+                id="perm-codename"
+                type="text"
+                placeholder="e.g. view_reports"
+                value={newPerm.codename}
+                onChange={(e) => setNewPerm({ ...newPerm, codename: e.target.value })}
+                className="admin-input"
+              />
+            </div>
+            <div className="admin-field">
+              <label className="admin-field-label" htmlFor="perm-model">
+                Model name
+              </label>
+              <input
+                id="perm-model"
+                type="text"
+                placeholder="e.g. reports"
+                value={newPerm.model_name}
+                onChange={(e) => setNewPerm({ ...newPerm, model_name: e.target.value })}
+                className="admin-input"
+              />
+            </div>
+          </div>
+          <div className="admin-field">
+            <label className="admin-field-label" htmlFor="perm-name">
+              Display name
+            </label>
             <input
+              id="perm-name"
               type="text"
-              placeholder="Codename (e.g. view_reports)"
-              value={newPerm.codename}
-              onChange={(e) => setNewPerm({ ...newPerm, codename: e.target.value })}
-              className="admin-input"
-            />
-            <input
-              type="text"
-              placeholder="Model name (e.g. reports)"
-              value={newPerm.model_name}
-              onChange={(e) => setNewPerm({ ...newPerm, model_name: e.target.value })}
+              placeholder="e.g. Can view reports"
+              value={newPerm.name}
+              onChange={(e) => setNewPerm({ ...newPerm, name: e.target.value })}
               className="admin-input"
             />
           </div>
-          <input
-            type="text"
-            placeholder="Display name (e.g. Can view reports)"
-            value={newPerm.name}
-            onChange={(e) => setNewPerm({ ...newPerm, name: e.target.value })}
-            className="admin-input"
-          />
-          <input
-            type="text"
-            placeholder="Description (optional)"
-            value={newPerm.description}
-            onChange={(e) => setNewPerm({ ...newPerm, description: e.target.value })}
-            className="admin-input"
-          />
+          <div className="admin-field">
+            <label className="admin-field-label" htmlFor="perm-description">
+              Description
+            </label>
+            <input
+              id="perm-description"
+              type="text"
+              placeholder="Optional"
+              value={newPerm.description}
+              onChange={(e) => setNewPerm({ ...newPerm, description: e.target.value })}
+              className="admin-input"
+            />
+          </div>
           <div className="admin-submit-row">
-            <button className="modal-btn-primary" onClick={handleCreatePermission} disabled={creatingPerm}>
-              <Plus size={15} />
+            <button
+              type="button"
+              className="modal-btn-primary"
+              onClick={handleCreatePermission}
+              disabled={creatingPerm}
+            >
+              <KeyRound size={15} />
               {creatingPerm ? "Creating..." : "Create permission"}
             </button>
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete group"
+        message={
+          deleteTarget
+            ? `Delete group "${deleteTarget.name}"? This cannot be undone.`
+            : ""
+        }
+        confirmLabel="Delete"
+        tone="danger"
+        busy={deletingGroup}
+        onConfirm={confirmDeleteGroup}
+        onCancel={() => !deletingGroup && setDeleteTarget(null)}
+      />
     </div>
   );
 }

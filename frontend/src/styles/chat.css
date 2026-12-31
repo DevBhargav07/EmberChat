@@ -203,6 +203,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-item-blocked {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: #f59e0b;
+}
 .chat-item-time {
   flex-shrink: 0;
   font-size: 11px;
