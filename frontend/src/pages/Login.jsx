@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate, useLocation, Navigate } from "react-router-dom";
-import { toast } from "sonner";
 import { Eye, EyeOff, LogIn, Moon, Sun } from "lucide-react";
 import { loginUser } from "../api/auth";
+import { getErrorMessage } from "../api/errors";
+import { notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 
@@ -34,14 +35,19 @@ export default function Login() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!formData.email || !formData.password) {
-      toast.error("Please fill in both fields");
+    const email = formData.email.trim();
+    if (!email || !formData.password) {
+      notify.warning("Missing details", { description: "Please fill in both fields." });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      notify.warning("Check your email", { description: "Please enter a valid email address." });
       return;
     }
 
     setLoading(true);
     try {
-      const response = await loginUser(formData.email, formData.password);
+      const response = await loginUser(email, formData.password);
       const { access_token, username, permissions, groups, user_id, is_superuser } = response.data;
 
       login({
@@ -53,12 +59,21 @@ export default function Login() {
         is_superuser: is_superuser,
       });
 
-      toast.success("Logged in successfully!");
+      notify.success("Signed in", { description: `Welcome back, ${username}.` });
       navigate(redirectTo, { replace: true });
     } catch (error) {
-      const message =
-        error.response?.data?.detail || "Invalid email or password";
-      toast.error(message);
+      const detail = getErrorMessage(error, "");
+      if (detail) {
+        notify.error("Sign in failed", { description: detail });
+      } else if (!error.response) {
+        notify.error("Cannot reach the server", {
+          description: "The server did not answer. Check your connection and try again.",
+        });
+      } else {
+        notify.error("Sign in failed", {
+          description: "The server returned an error. Please try again.",
+        });
+      }
     } finally {
       setLoading(false);
     }
@@ -80,7 +95,7 @@ export default function Login() {
       <div className="auth-glow-top" />
       <div className="auth-glow-bottom" />
 
-      <form onSubmit={handleSubmit} className="auth-card">
+      <form onSubmit={handleSubmit} className="auth-card" noValidate>
         <div className="auth-header">
           {/* <div className="auth-brand-badge">ChaT</div> */}
           <h1 className="auth-title">Welcome back</h1>
@@ -123,6 +138,10 @@ export default function Login() {
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
+          </div>
+
+          <div className="auth-forgot-row">
+            <Link to="/forgot-password">Forgot password?</Link>
           </div>
 
           <button type="submit" disabled={loading} className="auth-btn">

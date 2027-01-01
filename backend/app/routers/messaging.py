@@ -9,7 +9,7 @@ from typing_extensions import Annotated
 
 from fastapi import Depends, APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 import jwt
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, false, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, aliased
 
@@ -57,21 +57,47 @@ def _now() -> datetime:
 #---------------------------------- helpers ----------------------------------------
 
 async def _discoverable_stmt(session: AsyncSession, me):
-    """Users that 'me' is allowed to see: visibility 'everyone', or visibility
-    'region' with atleast one region in common with me"""
+    """Users that 'me' can see in People: only users that messages are allowed with.
+
+    - Hidden users see only public users (sending stays blocked until they
+      choose Everyone or Regional visibility).
+    - Regional users see only regional users who share at least one region.
+    - Public (Everyone) users see other public users, and regional users only
+      when they share a region (Everyone normally clears regions).
+    """
+    if me.visibility == VisibilityLevel.nobody:
+        return select(User).where(
+            User.id != me.id,
+            User.is_active.is_(True),
+            User.visibility == VisibilityLevel.everyone,
+        )
+
     my_region_ids = (
         await session.scalars(select(UserRegion.region_id).where(UserRegion.user_id == me.id))
     ).all()
 
-    visible = User.visibility == VisibilityLevel.everyone
-
+    shared_region_users = None
     if my_region_ids:
-        users_in_my_regions = select(UserRegion.user_id).where(
+        shared_region_users = select(UserRegion.user_id).where(
             UserRegion.region_id.in_(my_region_ids)
         )
-        visible = or_(
-            visible,
-            and_(User.visibility == VisibilityLevel.region, User.id.in_(users_in_my_regions)),
+
+    if me.visibility == VisibilityLevel.everyone:
+        visible = User.visibility == VisibilityLevel.everyone
+        if shared_region_users is not None:
+            visible = or_(
+                visible,
+                and_(
+                    User.visibility == VisibilityLevel.region,
+                    User.id.in_(shared_region_users),
+                ),
+            )
+    elif shared_region_users is None:
+        visible = false()
+    else:
+        visible = and_(
+            User.visibility == VisibilityLevel.region,
+            User.id.in_(shared_region_users),
         )
     return select(User).where(User.id != me.id, User.is_active.is_(True), visible)
 
@@ -110,24 +136,58 @@ SEND_BLOCKED_REASON = (
 )
 
 
-def _can_see(
-    viewer_region_ids: set[int], target: User, target_region_ids: set[int]
-) -> bool:
-    """Can the viewer discover the target under the target's visibility?"""
-    if target.visibility == VisibilityLevel.everyone:
-        return True
-    if target.visibility == VisibilityLevel.region:
-        return bool(viewer_region_ids & target_region_ids)
-    return False  # nobody: hidden from everyone
+def _block_reason(
+    me: User,
+    other: User,
+    my_region_ids: set[int],
+    other_region_ids: set[int],
+) -> Optional[str]:
+    """Why messages between the two users are blocked, or None if they can send.
+
+    - A hidden (nobody) user cannot send or receive.
+    - A regional user can send and receive only with users in a shared region.
+      The other user's Everyone (public) visibility does not skip this check.
+    - Two Everyone (public) users can always chat with each other.
+    """
+    if me.visibility == VisibilityLevel.nobody:
+        return (
+            "Your profile is hidden. Choose Everyone or Regional visibility "
+            "to send messages."
+        )
+    if other.visibility == VisibilityLevel.nobody:
+        return (
+            f"{other.username} has hidden their profile, "
+            "so messages cannot be sent right now."
+        )
+    shared_region = my_region_ids & other_region_ids
+    if me.visibility == VisibilityLevel.region and not shared_region:
+        if other.visibility == VisibilityLevel.everyone:
+            return (
+                f"You are visible only in your regions, and {other.username} "
+                "is visible to Everyone. Messages need a shared region."
+            )
+        return (
+            f"Your regions do not match {other.username}'s regions. "
+            "Add a shared region to send messages."
+        )
+    if other.visibility == VisibilityLevel.region and not shared_region:
+        if me.visibility == VisibilityLevel.everyone:
+            return (
+                f"{other.username} accepts messages only from their regions, "
+                "and you are visible to Everyone. Switch to Regional and add a shared region to send messages."
+            )
+        return (
+            f"{other.username} accepts messages only from their regions, "
+            "and your regions do not match. Add a shared region to send messages."
+        )
+    return None
 
 
 def _users_aligned(
     me: User, other: User, my_region_ids: set[int], other_region_ids: set[int]
 ) -> bool:
-    """Both users must be able to see each other (same visibility/region match)."""
-    return _can_see(my_region_ids, other, other_region_ids) and _can_see(
-        other_region_ids, me, my_region_ids
-    )
+    """True when the two users can send messages to each other."""
+    return _block_reason(me, other, my_region_ids, other_region_ids) is None
 
 
 async def _region_ids_for_users(
@@ -152,7 +212,7 @@ def _conversation_payload(
     unread: Optional[int],
     other_last_read_at,
     other_last_delivered_at,
-    can_send: bool = True,
+    block_reason: Optional[str] = None,
 ) -> tuple[ConversationOut, datetime]:
     """One chat-list row plus the time used to sort the list."""
     payload = ConversationOut(
@@ -163,8 +223,8 @@ def _conversation_payload(
         unread_count=unread or 0,
         other_last_read_at=other_last_read_at,
         other_last_delivered_at=other_last_delivered_at,
-        can_send=can_send,
-        send_block_reason=None if can_send else SEND_BLOCKED_REASON,
+        can_send=block_reason is None,
+        send_block_reason=block_reason,
     )
     return payload, last.sent_at if last else conv.created_at
 
@@ -203,8 +263,10 @@ async def _conversation_out(session: AsyncSession, conv: Optional[Conversation],
 
     me = await session.get(User, me_id)
     region_map = await _region_ids_for_users(session, [me_id, other.id])
-    can_send = bool(me) and _users_aligned(
-        me, other, region_map[me_id], region_map[other.id]
+    block_reason = (
+        _block_reason(me, other, region_map[me_id], region_map[other.id])
+        if me
+        else SEND_BLOCKED_REASON
     )
 
     payload, _ = _conversation_payload(
@@ -214,7 +276,7 @@ async def _conversation_out(session: AsyncSession, conv: Optional[Conversation],
         unread,
         other_member.last_read_at,
         other_member.last_delivered_at,
-        can_send,
+        block_reason,
     )
     return payload
 
@@ -331,8 +393,10 @@ async def list_conversations(
     )
     built = []
     for conv, _my_read, other_read, other_delivered, other in rows:
-        can_send = bool(me_user) and _users_aligned(
-            me_user, other, region_map[me_id], region_map[other.id]
+        block_reason = (
+            _block_reason(me_user, other, region_map[me_id], region_map[other.id])
+            if me_user
+            else SEND_BLOCKED_REASON
         )
         built.append(
             _conversation_payload(
@@ -342,7 +406,7 @@ async def list_conversations(
                 unread_by_conv.get(conv.id),
                 other_read,
                 other_delivered,
-                can_send,
+                block_reason,
             )
         )
     built.sort(key=lambda item: item[1], reverse=True)
@@ -495,7 +559,7 @@ async def create_chat_ticket(current_user=Depends(IsAuthenticated())):
     access token never ends up in URLs, proxy logs or the browser history.
     """
     return {
-        "ticket": create_ws_ticket(current_user.id),
+        "ticket": create_ws_ticket(current_user.id, current_user.token_version),
         "expires_in": WS_TICKET_EXPIRE_SECONDS,
     }
 
@@ -517,7 +581,10 @@ async def _user_from_ticket(ticket: str, session: AsyncSession):
         user_id = int(payload.get("sub"))
     except (TypeError, ValueError):
         return None
-    return await session.get(User, user_id)
+    user = await session.get(User, user_id)
+    if user is None or payload.get("ver", 0) != user.token_version:
+        return None  # ticket issued before a password reset
+    return user
 
 
 async def _send_error(websocket: WebSocket, detail: str, client_id: Optional[str] = None) -> None:
@@ -583,14 +650,16 @@ async def _handle_message(user_id: int, data: dict, websocket: WebSocket) -> Non
                 region_map = await _region_ids_for_users(
                     session, [user_id, *other_ids]
                 )
-                blocked = not me or any(
-                    not _users_aligned(
-                        me, other, region_map[user_id], region_map[other.id]
-                    )
-                    for other in others
-                )
-                if blocked:
-                    await _send_error(websocket, SEND_BLOCKED_REASON, client_id)
+                block_reason = None if me else SEND_BLOCKED_REASON
+                if me:
+                    for other in others:
+                        block_reason = _block_reason(
+                            me, other, region_map[user_id], region_map[other.id]
+                        )
+                        if block_reason:
+                            break
+                if block_reason:
+                    await _send_error(websocket, block_reason, client_id)
                     return
 
             now = _now()
@@ -665,8 +734,11 @@ async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
     connected_at = time.perf_counter()
 
     # Only same-site pages may open the socket, and only with a fresh ticket.
-    if not _origin_allowed(websocket.headers.get("origin")):
-        logger.warning("ws_rejected", extra={"reason": "forbidden_origin"})
+    origin = websocket.headers.get("origin")
+    if not _origin_allowed(origin):
+        logger.warning(
+            "ws_rejected", extra={"reason": "forbidden_origin", "origin": origin}
+        )
         await websocket.accept()
         await websocket.close(code=4403)  # forbidden origin
         return

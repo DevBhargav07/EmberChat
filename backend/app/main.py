@@ -14,7 +14,6 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from sqlalchemy import text
 
 from app import cache
 from app.auth import auth
@@ -44,10 +43,8 @@ async def lifespan(app: FastAPI):
     setup_logging()
     started = time.perf_counter()
 
-    # async with engine.begin() as conn:
-        # await conn.run_sync(Base.metadata.create_all)
-    async with engine.connect() as conn:
-        await conn.execute(text("SELECT 1"))
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
 
 
     from app.database import AsyncSessionLocal

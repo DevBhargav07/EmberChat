@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { X } from "lucide-react";
 import { getAllGroups, updateUserGroups } from "../api/auth";
 import { getErrorMessage } from "@/api/errors";
@@ -24,7 +24,7 @@ export default function EditUserGroupsModal({ user, onClose, onSaved }) {
           .map((g) => g.id);
         setSelectedIds(preselected);
       } catch (error) {
-        toast.error(getErrorMessage(error, "Failed to load groups"));
+        notify.error(getErrorMessage(error, "Failed to load groups"));
       } finally {
         setLoading(false);
       }
@@ -44,12 +44,13 @@ export default function EditUserGroupsModal({ user, onClose, onSaved }) {
     setSaving(true);
     try {
       await updateUserGroups(user.id, selectedIds);
-      toast.success(`Updated groups for ${user.username}`);
+      notify.success(`Updated groups for ${user.username}`);
       onSaved();
       onClose();
     } catch (error) {
-      const message = error.response?.data?.detail || "Failed to update groups";
-      toast.error(getErrorMessage(message));
+      notify.error("Groups not updated", {
+        description: getErrorMessage(error, "Failed to update groups"),
+      });
     } finally {
       setSaving(false);
     }

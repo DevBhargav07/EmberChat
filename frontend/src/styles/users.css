@@ -292,18 +292,362 @@
 
 /* UserDetail & GroupsAdmin form cards */
 .admin-form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 20px;
   background: var(--surface);
-  margin-bottom: 20px;
 }
 
 .admin-form-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 16px;
-  margin-bottom: 16px;
+  gap: 14px;
+}
+
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.2px;
+}
+
+/* ==========================================================================
+   CONFIRM DIALOG (replaces window.confirm)
+   ========================================================================== */
+.confirm-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px;
+  width: 100%;
+  max-width: 420px;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+  color: var(--text);
+}
+
+.confirm-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.confirm-icon-danger {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+
+.confirm-icon-success {
+  background: rgba(16, 185, 129, 0.12);
+  color: #10b981;
+}
+
+.confirm-body h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 4px;
+  padding-right: 26px;
+}
+
+.confirm-body p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.confirm-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.confirm-close:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.confirm-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+@media (max-width: 520px) {
+  .confirm-card {
+    padding: 18px;
+    gap: 12px;
+  }
+
+  .confirm-actions {
+    flex-direction: column-reverse;
+  }
+
+  .confirm-actions button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+.confirm-btn {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff;
+  cursor: pointer;
+  transition: opacity 0.15s, background 0.15s;
+}
+
+.confirm-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.confirm-btn-danger {
+  background: #ef4444;
+}
+
+.confirm-btn-danger:hover:not(:disabled) {
+  background: #dc2626;
+}
+
+.confirm-btn-success {
+  background: #10b981;
+}
+
+.confirm-btn-success:hover:not(:disabled) {
+  background: #059669;
+}
+
+/* ==========================================================================
+   GROUP PERMISSION PICKER & SCROLL AREAS
+   ========================================================================== */
+/* Firefox (no ::-webkit-scrollbar support): thin bar with a visible thumb. */
+@supports not selector(::-webkit-scrollbar) {
+  .nice-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(107, 114, 128, 0.55) transparent;
+  }
+}
+
+.nice-scroll {
+  scrollbar-gutter: stable;
+}
+
+/* Chrome / Edge / Safari: a normal, always-visible 8px scrollbar. */
+.nice-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.nice-scroll::-webkit-scrollbar-track {
+  background: rgba(107, 114, 128, 0.12);
+  border-radius: 999px;
+}
+
+.nice-scroll::-webkit-scrollbar-thumb {
+  background: rgba(107, 114, 128, 0.4);
+  border-radius: 999px;
+}
+
+.nice-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(107, 114, 128, 0.7);
+}
+
+.section-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.section-heading-row h2 {
+  margin-bottom: 0;
+}
+
+.section-count-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.groups-page-icon {
+  background: rgba(139, 92, 246, 0.12);
+  color: #8b5cf6;
+}
+
+.admin-group-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.admin-group-count {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+}
+
+.admin-group-perms {
+  max-height: 104px;
+  overflow-y: auto;
+  padding-right: 8px;
+  padding-bottom: 2px;
+}
+
+.admin-collapsible-toggle.open {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.admin-collapsible-toggle > span:first-of-type {
+  flex: 1;
+}
+
+.admin-collapsible-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.perm-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-hover);
+}
+
+.perm-picker-search {
+  background: var(--surface);
+}
+
+/* Shows about 5 permission rows at a time, then scrolls. */
+.perm-picker-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 208px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.perm-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.perm-picker-item:hover {
+  border-color: var(--text-muted);
+}
+
+.perm-picker-item.checked {
+  border-color: var(--accent);
+  background: var(--accent-light);
+}
+
+.perm-picker-item input {
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.perm-picker-codename {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+}
+
+.perm-picker-check {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.perm-picker-clear {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.perm-picker-clear:hover {
+  background: var(--surface);
+  color: var(--danger);
+}
+
+.perm-picker-empty {
+  padding: 12px 4px;
+  text-align: center;
 }
 
 /* ==========================================================================

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { ArrowLeft, Pencil, X, Check, ShieldCheck } from "lucide-react";
 import {
   getUserDetail,
@@ -13,6 +13,7 @@ import {
 import { FormatDate } from "../components/FormatDate";
 import GroupBadge from "../components/GroupBadge";
 import { useAuth } from "../context/AuthContext";
+import ConfirmDialog from "../components/ConfirmDialog";
 export default function UserDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -30,6 +31,7 @@ export default function UserDetail() {
 
   const [savingActive, setSavingActive] = useState(false);
   const [savingSuperuser, setSavingSuperuser] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null);
 
   // Read the flag from AuthContext (single source of truth after login and
   // after refreshPermissions), not straight out of localStorage.
@@ -65,7 +67,7 @@ export default function UserDetail() {
       const result = await fetchUserData();
       applyUserData(result);
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to load user");
+      notify.error(error.response?.data?.detail || "Failed to load user");
     }
   };
 
@@ -80,7 +82,7 @@ export default function UserDetail() {
         }
       } catch (error) {
         if (!ignore) {
-          toast.error(error.response?.data?.detail || "Failed to load user");
+          notify.error(error.response?.data?.detail || "Failed to load user");
         }
       } finally {
         if (!ignore) {
@@ -107,10 +109,10 @@ export default function UserDetail() {
     setSavingGroups(true);
     try {
       await updateUserGroups(user.id, selectedGroupIds);
-      toast.success("Groups updated");
+      notify.success("Groups updated");
       reload();
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to update groups");
+      notify.error(error.response?.data?.detail || "Failed to update groups");
     } finally {
       setSavingGroups(false);
     }
@@ -120,48 +122,69 @@ export default function UserDetail() {
     setSavingBasic(true);
     try {
       await updateUserBasic(user.id, basicForm.username, basicForm.email);
-      toast.success("User details updated");
+      notify.success("User details updated");
       setEditingBasic(false);
       reload();
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to update user");
+      notify.error(error.response?.data?.detail || "Failed to update user");
     } finally {
       setSavingBasic(false);
     }
   };
 
+  const runConfirmAction = async () => {
+    if (!confirmAction) return;
+    await confirmAction.run();
+  };
+
   const handleToggleActive = async () => {
     const next = !user.is_active;
     const label = next ? "activate" : "deactivate";
-    if (!window.confirm(`Are you sure you want to ${label} ${user.username}?`)) return;
-
-    setSavingActive(true);
-    try {
-      await updateUserActiveStatus(user.id, next);
-      toast.success(`User ${next ? "activated" : "deactivated"}`);
-      reload();
-    } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to update status");
-    } finally {
-      setSavingActive(false);
-    }
+    setConfirmAction({
+      title: next ? "Activate user" : "Deactivate user",
+      message: `Are you sure you want to ${label} ${user.username}?`,
+      confirmLabel: next ? "Activate" : "Deactivate",
+      tone: next ? "success" : "danger",
+      busy: savingActive,
+      run: async () => {
+        setSavingActive(true);
+        try {
+          await updateUserActiveStatus(user.id, next);
+          notify.success(`User ${next ? "activated" : "deactivated"}`);
+          setConfirmAction(null);
+          reload();
+        } catch (error) {
+          notify.error(error.response?.data?.detail || "Failed to update status");
+        } finally {
+          setSavingActive(false);
+        }
+      },
+    });
   };
 
   const handleToggleSuperuser = async () => {
     const next = !user.is_superuser;
     const label = next ? "grant superuser to" : "revoke superuser from";
-    if (!window.confirm(`Are you sure you want to ${label} ${user.username}?`)) return;
-
-    setSavingSuperuser(true);
-    try {
-      await updateUserSuperuserStatus(user.id, next);
-      toast.success(`Superuser status ${next ? "granted" : "revoked"}`);
-      reload();
-    } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to update superuser status");
-    } finally {
-      setSavingSuperuser(false);
-    }
+    setConfirmAction({
+      title: next ? "Grant superuser" : "Revoke superuser",
+      message: `Are you sure you want to ${label} ${user.username}?`,
+      confirmLabel: next ? "Grant" : "Revoke",
+      tone: next ? "success" : "danger",
+      busy: savingSuperuser,
+      run: async () => {
+        setSavingSuperuser(true);
+        try {
+          await updateUserSuperuserStatus(user.id, next);
+          notify.success(`Superuser status ${next ? "granted" : "revoked"}`);
+          setConfirmAction(null);
+          reload();
+        } catch (error) {
+          notify.error(error.response?.data?.detail || "Failed to update superuser status");
+        } finally {
+          setSavingSuperuser(false);
+        }
+      },
+    });
   };
 
   if (loading) return (
@@ -320,6 +343,17 @@ export default function UserDetail() {
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        title={confirmAction?.title || ""}
+        message={confirmAction?.message || ""}
+        confirmLabel={confirmAction?.confirmLabel || "Confirm"}
+        tone={confirmAction?.tone || "danger"}
+        busy={Boolean(confirmAction?.busy)}
+        onConfirm={runConfirmAction}
+        onCancel={() => !confirmAction?.busy && setConfirmAction(null)}
+      />
     </div>
   );
 }

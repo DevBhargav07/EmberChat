@@ -193,6 +193,52 @@
   background: var(--sidebar-active-bg, #eef0ff);
 }
 
+/* links and status notes on the reset pages */
+.auth-page .auth-forgot-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -8px;
+}
+.auth-page .auth-forgot-row a {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent, #4f46e5);
+}
+.auth-page .auth-forgot-row a:hover {
+  text-decoration: underline;
+}
+.auth-page .auth-back-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted, #666);
+  transition: color 0.15s;
+}
+.auth-page .auth-back-link:hover {
+  color: var(--accent, #4f46e5);
+}
+.auth-page .auth-note {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-muted, #666);
+  text-align: center;
+  word-break: break-word;
+}
+.auth-page .auth-note strong {
+  color: var(--text, #1a1a1a);
+  font-weight: 600;
+}
+.auth-page .auth-note-error {
+  color: #d93025;
+}
+.auth-page .auth-btn-link {
+  text-decoration: none;
+}
+
 /* sign in button */
 .auth-page .auth-btn {
   display: flex;

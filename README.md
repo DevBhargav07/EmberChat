@@ -166,7 +166,12 @@ Configure the backend with a `.env` file. Typical settings include:
 DATABASE_URL=postgresql+asyncpg://username:password@localhost:5432/emberchat
 SECRET_KEY=replace-with-a-long-random-secret
 CORS_ORIGINS=http://localhost:5173
+<<<<<<< HEAD
 REDIS_URL=redis://localhost:6379/0
+=======
+FRONTEND_URL=http://localhost:5173
+# Optional: SMTP settings for password reset emails (see Email setup below)
+>>>>>>> dev-1
 ```
 
 Check `backend/app/config.py` and `backend/app/database.py` to confirm the exact variable names used in the current implementation.
@@ -196,7 +201,40 @@ alembic revision --autogenerate -m "describe the change"
 alembic upgrade head
 ```
 
+<<<<<<< HEAD
 ## Frontend Setup
+=======
+### Email setup (password reset links)
+
+The backend sends password reset emails with SMTP. Copy the example file
+`backend/.env.example` to `backend/.env` and set these values:
+
+```env
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USE_TLS=true
+SMTP_USERNAME=you@gmail.com
+SMTP_PASSWORD=your-google-app-password
+MAIL_FROM=you@gmail.com
+FRONTEND_URL=https://your-frontend-url
+```
+
+- `SMTP_HOST` and `MAIL_FROM` turn email sending on. When both are set, the
+  reset email is sent and the link is never returned by the API.
+- For Gmail, turn on 2-Step Verification and create a **Google App Password**.
+  Use that 16-character password for `SMTP_PASSWORD`, not the normal account
+  password.
+- Port `465` uses SSL; port `587` uses STARTTLS when `SMTP_USE_TLS=true`.
+- `FRONTEND_URL` is the public frontend address. The reset link in the email
+  points to `<FRONTEND_URL>/reset-password?token=...`.
+- For local testing without SMTP, set `EXPOSE_PASSWORD_RESET_LINK=true` and
+  leave SMTP empty. The reset page opens directly. Keep this `false` in
+  production.
+- On Vercel, add the same values in the project **Settings → Environment
+  Variables**, then redeploy.
+
+### 3. Frontend Setup
+>>>>>>> dev-1
 
 Open a separate terminal:
 

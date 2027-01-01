@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import {
   Globe,
   MapPin,
@@ -13,6 +13,7 @@ import {
   Info,
 } from "lucide-react";
 import { getRegions, getMyVisibility, updateMyVisibility } from "../api/auth";
+import { clearChatLists } from "../components/chat/chatCache";
 
 export default function VisibilitySettings() {
   const [regions, setRegions] = useState([]);
@@ -44,7 +45,7 @@ export default function VisibilitySettings() {
         }
       } catch (error) {
         if (!ignore) {
-          toast.error(error.response?.data?.detail || "Failed to load visibility settings");
+          notify.error(error.response?.data?.detail || "Failed to load visibility settings");
         }
       } finally {
         if (!ignore) setLoading(false);
@@ -94,12 +95,12 @@ export default function VisibilitySettings() {
   const handleReset = () => {
     setVisibility(initialData.visibility);
     setSelectedRegionIds(initialData.regionIds);
-    toast.info("Changes reverted");
+    notify.info("Changes reverted");
   };
 
   const handleSave = async () => {
     if (visibility === "region" && selectedRegionIds.length === 0) {
-      toast.error("Please select at least one region for regional visibility.");
+      notify.error("Please select at least one region for regional visibility.");
       return;
     }
 
@@ -112,9 +113,12 @@ export default function VisibilitySettings() {
       setVisibility(updatedVis);
       setSelectedRegionIds(updatedRegions);
       setInitialData({ visibility: updatedVis, regionIds: updatedRegions });
-      toast.success("Visibility preferences saved successfully!");
+      // The chat list stores can_send, so drop the cached copy. The next chat
+      // open then loads the new match state at once.
+      clearChatLists();
+      notify.success("Visibility preferences saved successfully!");
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to update visibility preferences");
+      notify.error(error.response?.data?.detail || "Failed to update visibility preferences");
     } finally {
       setSaving(false);
     }
@@ -188,8 +192,8 @@ export default function VisibilitySettings() {
                 <span className="visibility-tag tag-open">All Members</span>
               </div>
               <p>
-                You appear in the global directory. Any authenticated colleague can find you and start
-                a direct chat with you, regardless of their location.
+                You appear in the global directory. Other public (Everyone) members can find you
+                and chat with you. Regional members need a shared region with you.
               </p>
             </div>
             {visibility === "everyone" && (
@@ -262,8 +266,8 @@ export default function VisibilitySettings() {
                 <span className="visibility-tag tag-private">Private</span>
               </div>
               <p>
-                You are completely hidden from discovery and new direct chat requests. Ongoing chats
-                you have already opened remain active.
+                You are hidden from discovery and cannot send or receive messages until you choose
+                Everyone or Regional visibility again.
               </p>
             </div>
             {visibility === "nobody" && (
@@ -335,7 +339,7 @@ export default function VisibilitySettings() {
           )}
 
           {/* Region Chips / Badges Grid */}
-          <div className="regions-grid">
+          <div className="regions-grid nice-scroll regions-grid-scroll">
             {filteredRegions.map((region) => {
               const isSelected = selectedRegionIds.includes(region.id);
               return (
@@ -391,8 +395,13 @@ export default function VisibilitySettings() {
               find you in the People tab.
             </li>
             <li>
-              <strong>Existing conversations are never broken:</strong> Even if you switch to Invisible,
-              you can still communicate with people you already have an open chat history with.
+              <strong>Send only when the match is valid:</strong> If you choose Invisible, or if your
+              regions do not match the other person's, sending stops until the settings match again.
+              You can still read your old messages.
+            </li>
+            <li>
+              <strong>Everyone and Regional must match too:</strong> A Regional user can chat only with
+              users in a shared region, even when the other user is visible to Everyone.
             </li>
             <li>
               <strong>Regional discovery:</strong> Matching is bidirectional. If User A is in Europe and

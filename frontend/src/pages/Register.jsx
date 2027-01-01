@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, Navigate } from "react-router-dom";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { Eye, EyeOff, UserPlus, Moon, Sun } from "lucide-react";
 import { registerUser } from "../api/auth";
 import { useAuth } from "../context/AuthContext";
@@ -33,20 +33,20 @@ export default function Register() {
     const { username, email, password, confirmPassword } = formData;
 
     if (!username || !email || !password || !confirmPassword) {
-      toast.error("Please fill in all fields");
+      notify.error("Please fill in all fields");
       return false;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
-      toast.error("Please enter a valid email address");
+      notify.error("Please enter a valid email address");
       return false;
     }
     if (password.length < 6) {
-      toast.error("Password must be at least 6 characters");
+      notify.error("Password must be at least 6 characters");
       return false;
     }
     if (password !== confirmPassword) {
-      toast.error("Passwords do not match");
+      notify.error("Passwords do not match");
       return false;
     }
     return true;
@@ -59,7 +59,7 @@ export default function Register() {
     setLoading(true);
     try {
       await registerUser(formData.username, formData.email, formData.password);
-      toast.success("Account created! Please log in.");
+      notify.success("Account created! Please log in.");
       navigate("/");
     } catch (error) {
       const data = error.response?.data;
@@ -73,7 +73,7 @@ export default function Register() {
           message = field ? `${field}: ${first.msg}` : first.msg;
         }
       }
-      toast.error(message);
+      notify.error(message);
     } finally {
       setLoading(false);
     }
@@ -95,7 +95,7 @@ export default function Register() {
       <div className="auth-glow-top" />
       <div className="auth-glow-bottom" />
 
-      <form onSubmit={handleSubmit} className="auth-card">
+      <form onSubmit={handleSubmit} className="auth-card" noValidate>
         <div className="auth-header">
           <div className="auth-brand-badge">MA</div>
           <h1 className="auth-title">Create an account</h1>

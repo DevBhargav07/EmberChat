@@ -86,7 +86,10 @@ export function useChatSocket(onMessage) {
       }
       if (stopped) return;
 
-      const wsBase = BASE_URL.replace(/^http/, "ws");
+      // BASE_URL can be absolute (http://api:8000) or same-origin (/api).
+      const wsBase = BASE_URL.startsWith("/")
+        ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}${BASE_URL}`
+        : BASE_URL.replace(/^http/, "ws");
       const ws = new WebSocket(`${wsBase}/chat/ws?ticket=${encodeURIComponent(ticket)}`);
       socketRef.current = ws;
 
