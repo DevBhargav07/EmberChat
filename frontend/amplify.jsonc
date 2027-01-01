@@ -5,5 +5,8 @@
     "build": "npm run build",
     "output_directory": "dist"
   },
+  "routes": {
+    "/amp-test": { "to": "/", "status": 302 }
+  },
   "spa_fallback": "/index.html"
 }
