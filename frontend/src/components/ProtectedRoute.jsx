@@ -1,5 +1,6 @@
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { PageLoader } from "./AppLoader";
 
 // Wrap any page that should only be visible to logged-in users
 export default function ProtectedRoute({ children }) {
@@ -11,10 +12,7 @@ export default function ProtectedRoute({ children }) {
   if (initializing) {
     return (
       <div className="page-content">
-        <div className="users-loading">
-          <div className="visibility-spinner" />
-          <p>Loading session...</p>
-        </div>
+        <PageLoader label="Loading session..." />
       </div>
     );
   }

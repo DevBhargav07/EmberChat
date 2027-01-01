@@ -338,9 +338,17 @@
 
 .chat-older-loading {
   align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin: 4px 0 10px;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.chat-older-loading .app-loader,
+.chat-note .app-loader {
+  color: inherit;
 }
 
 .chat-note {

@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { getAllGroups, updateUserGroups } from "../api/auth";
 import { getErrorMessage } from "@/api/errors";
 import GroupBadge from "./GroupBadge";
+import { PageLoader, ButtonLoader } from "./AppLoader";
 
 export default function EditUserGroupsModal({ user, onClose, onSaved }) {
   const [allGroups, setAllGroups] = useState([]);
@@ -67,7 +68,7 @@ export default function EditUserGroupsModal({ user, onClose, onSaved }) {
         </div>
 
         {loading ? (
-          <p>Loading groups...</p>
+          <PageLoader compact label="Loading groups..." />
         ) : allGroups.length === 0 ? (
           <p>No groups exist yet.</p>
         ) : (
@@ -90,6 +91,7 @@ export default function EditUserGroupsModal({ user, onClose, onSaved }) {
             Cancel
           </button>
           <button className="modal-btn-primary" onClick={handleSave} disabled={saving || loading}>
+            {saving && <ButtonLoader />}
             {saving ? "Saving..." : "Save changes"}
           </button>
         </div>

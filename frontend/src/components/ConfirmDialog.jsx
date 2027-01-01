@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, X } from "lucide-react";
+import { ButtonLoader } from "./AppLoader";
 
 // In-app replacement for window.confirm, so confirmations match the app UI.
 // Rendered in a portal on document.body: a fixed overlay inside .page-content
@@ -78,6 +79,7 @@ export default function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy}
           >
+            {busy && <ButtonLoader />}
             {busy ? "Working..." : confirmLabel}
           </button>
         </div>

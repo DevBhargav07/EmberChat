@@ -5,6 +5,7 @@ import { Search, Users as UsersIcon, Shield, UserRound } from "lucide-react";
 import { getAllUsers } from "../api/auth";
 import { FormatDate } from "../components/FormatDate";
 import GroupBadge from "../components/GroupBadge";
+import { PageLoader } from "../components/AppLoader";
 
 // One color pair per member, picked from the username so the same member
 // always gets the same avatar icon color.
@@ -100,10 +101,7 @@ export default function Users() {
       </div>
 
       {loading ? (
-        <div className="users-loading">
-          <div className="visibility-spinner" />
-          <p>Loading user directory...</p>
-        </div>
+        <PageLoader label="Loading user directory..." />
       ) : filteredUsers.length === 0 ? (
         <div className="users-empty">
           <UsersIcon size={40} className="users-empty-icon" />

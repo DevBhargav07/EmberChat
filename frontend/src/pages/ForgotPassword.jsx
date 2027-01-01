@@ -6,6 +6,7 @@ import { requestPasswordReset } from "../api/auth";
 import { getErrorMessage } from "../api/errors";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { ButtonLoader } from "../components/AppLoader";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -99,7 +100,7 @@ export default function ForgotPassword() {
           </div>
 
           <button type="submit" disabled={loading} className="auth-btn">
-            <Mail size={16} />
+            {loading ? <ButtonLoader /> : <Mail size={16} />}
             {loading ? "Validating email..." : "Send reset link"}
           </button>
 

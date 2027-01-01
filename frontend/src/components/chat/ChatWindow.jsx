@@ -11,6 +11,7 @@ import {
   Send,
 } from "lucide-react";
 import Avatar from "./Avatar";
+import AppLoader from "../AppLoader";
 import { dayLabel, formatTime } from "./chatUtils";
 
 const RECEIPT_TITLE = {
@@ -173,7 +174,12 @@ export default function ChatWindow({
       <div className="chat-messages-wrap">
         <div className="chat-messages" ref={containerRef} onScroll={handleScroll}>
           <div ref={topRef} className="chat-top-sentinel" />
-          {loadingOlder && <div className="chat-older-loading">Loading older messages...</div>}
+          {loadingOlder && (
+            <div className="chat-older-loading">
+              <AppLoader size={18} label="" />
+              Loading older messages...
+            </div>
+          )}
 
           {!hasMore && (
             <div className="chat-note">
@@ -182,7 +188,12 @@ export default function ChatWindow({
             </div>
           )}
 
-          {loading && visible.length === 0 && <div className="chat-note">Loading messages...</div>}
+          {loading && visible.length === 0 && (
+            <div className="chat-note">
+              <AppLoader size={16} label="" />
+              Loading messages...
+            </div>
+          )}
 
           {visible.map((m, i) => {
             const prev = visible[i - 1];
