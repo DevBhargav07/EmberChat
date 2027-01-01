@@ -1,6 +1,7 @@
 """Structured logging, request tracing and timing for the backend.
 
-Every log line is one JSON object on stdout. A log collector (Loki, CloudWatch,
+Every log line is one JSON object, written to stdout and to rotating files
+(logs/app.log for everything, logs/error.log for errors only). A log collector (Loki, CloudWatch,
 Datadog, ...) can read the fields directly, and lines from many instances can be
 joined by ``request_id`` because the id is read from, or written to, the
 ``X-Request-ID`` header.
@@ -13,21 +14,28 @@ Settings come from app.config.settings (environment variables):
     SLOW_QUERY_MS    queries at or above this time log a warning (default 200)
     SLOW_REQUEST_MS  requests at or above this time log a warning (default 1000)
     SQL_QUERY_WARN_COUNT  requests at or above this query count log a warning (default 10)
+    LOG_CONSOLE_LEVEL     smallest level shown in the terminal (default INFO)
+    LOG_TO_FILE           "0" turns the log files off (default on; always off on Vercel)
+    LOG_DIR               folder for the log files (default backend/logs)
+    LOG_FILE_MAX_MB       rotate a file at this size (default 10)
+    LOG_BACKUP_COUNT      old files kept per log (default 5)
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 import time
 import uuid
 from datetime import datetime, timezone
+from logging.handlers import RotatingFileHandler
 from typing import Any
 
 from starlette.datastructures import Headers
 
-from app.config import settings
+from app.config import BASE_DIR, settings
 from app.request_context import RequestStats, request_id_var, request_stats_var, user_id_var
 
 __all__ = [
@@ -99,24 +107,61 @@ class TextFormatter(logging.Formatter):
         return line
 
 
+def _level(name: str) -> int:
+    return getattr(logging, name.upper(), logging.INFO)
+
+
+def _file_handlers() -> list[logging.Handler]:
+    """app.log gets everything at LOG_LEVEL, error.log only errors."""
+    log_dir = BASE_DIR / settings.log_dir  # an absolute LOG_DIR replaces BASE_DIR
+    log_dir.mkdir(parents=True, exist_ok=True)
+    handlers: list[logging.Handler] = []
+    for filename, level in (("app.log", _level(settings.log_level)), ("error.log", logging.ERROR)):
+        handler = RotatingFileHandler(
+            log_dir / filename,
+            maxBytes=settings.log_file_max_mb * 1024 * 1024,
+            backupCount=settings.log_backup_count,
+            encoding="utf-8",
+        )
+        handler.setLevel(level)
+        handler.setFormatter(JsonFormatter())  # always JSON, so files can be searched
+        handlers.append(handler)
+    return handlers
+
+
 def setup_logging() -> None:
-    """Install the stdout handler on the root logger.
+    """Install the terminal and file handlers on the root logger.
 
     Safe to call more than once. Uvicorn sets up its own text handlers after
     the app module is imported, so lifespan calls this again at startup.
     """
-    level = getattr(logging, settings.log_level.upper(), logging.INFO)
-    formatter = JsonFormatter() if settings.log_format.lower() == "json" else TextFormatter()
-
     root = logging.getLogger()
     for handler in list(root.handlers):
         if getattr(handler, "_emberchat_handler", False):
             root.removeHandler(handler)
+            if isinstance(handler, logging.FileHandler):
+                handler.close()
+
     stream = logging.StreamHandler(sys.stdout)
-    stream.setFormatter(formatter)
-    stream._emberchat_handler = True  # type: ignore[attr-defined]
-    root.addHandler(stream)
-    root.setLevel(level)
+    stream.setFormatter(JsonFormatter() if settings.log_format.lower() == "json" else TextFormatter())
+    stream.setLevel(_level(settings.log_console_level))
+    handlers: list[logging.Handler] = [stream]
+
+    file_error = None
+    # Vercel's filesystem is read-only, so only stdout works there
+    if settings.log_to_file and not os.getenv("VERCEL"):
+        try:
+            handlers += _file_handlers()
+        except OSError as exc:
+            file_error = exc  # never stop the app because of logging
+
+    for handler in handlers:
+        handler._emberchat_handler = True  # type: ignore[attr-defined]
+        root.addHandler(handler)
+    root.setLevel(_level(settings.log_level))
+
+    if file_error:
+        logging.getLogger(__name__).warning("log_files_disabled", extra={"reason": str(file_error)})
 
     # Drop uvicorn's own handlers so every line uses the same format. The
     # request middleware logs every HTTP request, so uvicorn's access line
