@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { Search, Users as UsersIcon, Shield, UserRound } from "lucide-react";
 import { getAllUsers } from "../api/auth";
 import { FormatDate } from "../components/FormatDate";
@@ -45,7 +45,7 @@ export default function Users() {
         }
       } catch (error) {
         if (!ignore) {
-          toast.error(error.response?.data?.detail || "Failed to load users");
+          notify.error(error.response?.data?.detail || "Failed to load users");
         }
       } finally {
         if (!ignore) {

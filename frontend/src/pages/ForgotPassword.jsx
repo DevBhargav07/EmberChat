@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { ArrowLeft, Mail, Moon, Sun } from "lucide-react";
 import { requestPasswordReset } from "../api/auth";
 import { getErrorMessage } from "../api/errors";
@@ -26,11 +26,11 @@ export default function ForgotPassword() {
     const trimmed = email.trim();
 
     if (!trimmed) {
-      toast.error("Please enter your email address");
+      notify.error("Please enter your email address");
       return;
     }
     if (!EMAIL_PATTERN.test(trimmed)) {
-      toast.error("Please enter a valid email address");
+      notify.error("Please enter a valid email address");
       return;
     }
 
@@ -42,15 +42,15 @@ export default function ForgotPassword() {
       // Local development without SMTP: go straight to the reset page.
       if (data.reset_link) {
         const link = new URL(data.reset_link, window.location.origin);
-        toast.success("Email validated. Continue to reset your password.");
+        notify.success("Email validated. Continue to reset your password.");
         navigate(`${link.pathname}${link.search}`, { replace: true });
         return;
       }
 
-      toast.success(data.message || "Password reset link sent to your email.");
+      notify.success(data.message || "Password reset link sent to your email.");
       navigate("/reset-password", { replace: true, state: { email: trimmed } });
     } catch (error) {
-      toast.error(getErrorMessage(error, "Could not send the reset link"));
+      notify.error(getErrorMessage(error, "Could not send the reset link"));
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,10 @@
+import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, X } from "lucide-react";
 
 // In-app replacement for window.confirm, so confirmations match the app UI.
+// Rendered in a portal on document.body: a fixed overlay inside .page-content
+// is trapped by the page-enter animation and does not cover the top bar.
 export default function ConfirmDialog({
   open,
   title,
@@ -12,9 +16,25 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && !busy) onCancel?.();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open, busy, onCancel]);
+
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
       className="modal-overlay confirm-overlay"
       onClick={busy ? undefined : onCancel}
@@ -62,6 +82,7 @@ export default function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

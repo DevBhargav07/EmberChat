@@ -180,8 +180,8 @@ function App() {
           </Routes>
         </BrowserRouter>
 
-        {/* Global toast notification container */}
-        <Toaster position="top-right" richColors closeButton />
+        {/* Global notification container. Every message uses one format. */}
+        <Toaster position="top-right" closeButton />
       </ThemeProvider>
     </AuthProvider>
   );

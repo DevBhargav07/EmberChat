@@ -1,5 +1,6 @@
 import axios from "axios";
 import { getToken, clearAuth } from "../auth/authStore";
+import { notify } from "../lib/notify";
 
 // 👉 CHANGE THIS to your FastAPI backend's base URL
 export const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
@@ -8,7 +9,9 @@ export const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8
 // a second client with its own token handling (it will drift).
 const api = axios.create({
   baseURL: BASE_URL,
-  timeout: 15000,
+  // A cloud server may need some seconds to wake up (cold start). 15s was
+  // too short: the first login attempts timed out before the API answered.
+  timeout: 30000,
   headers: {
     "Content-Type": "application/json",
   },
@@ -41,6 +44,7 @@ api.interceptors.response.use(
     if (status === 401 && !isAuthCall && !redirecting) {
       redirecting = true;
       clearAuth();
+      notify.warning("Session expired", { description: "Please sign in again." });
       if (!window.location.pathname.startsWith("/login")) {
         window.location.assign("/login");
       }

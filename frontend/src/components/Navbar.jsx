@@ -1,5 +1,5 @@
 import { useNavigate, Link } from "react-router-dom";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
 
 export default function Navbar() {
@@ -8,7 +8,7 @@ export default function Navbar() {
 
   const handleLogout = () => {
     logout();
-    toast.info("You have been logged out");
+    notify.info("Signed out", { description: "You have been logged out." });
     navigate("/login");
   };
 

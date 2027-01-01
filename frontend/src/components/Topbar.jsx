@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { Menu, Moon, Sun, UserCircle, User, LogOut } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
@@ -34,7 +34,7 @@ export default function Topbar({ onMenuClick }) {
   const handleLogout = () => {
     setDropdownOpen(false);
     logout();
-    toast.info("You have been logged out");
+    notify.info("Signed out", { description: "You have been logged out." });
     navigate("/");
   };
 

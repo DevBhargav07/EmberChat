@@ -504,6 +504,10 @@
   background: var(--surface);
   border-top: 1px solid var(--border);
 }
+
+.chat-shell-open .chat-window {
+  min-height: 0;
+}
 .chat-input {
   flex: 1;
   max-height: 120px;
@@ -597,6 +601,18 @@
   font-size: 13px;
   font-weight: 700;
   color: #b45309;
+}
+.chat-alignment-link {
+  align-self: flex-start;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.chat-alignment-link:hover {
+  color: var(--accent-hover);
 }
 [data-theme="dark"] .chat-alignment-warning-body strong {
   color: #fbbf24;

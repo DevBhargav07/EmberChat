@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
 import { useChatSocket } from "../hooks/useChatSocket";
 import {
@@ -164,7 +164,7 @@ export default function Chat() {
       });
     } catch (error) {
       delete loadedAtRef.current[conversationId]; // allow an immediate retry
-      toast.error(getErrorMessage(error, "Failed to load messages"));
+      notify.error(getErrorMessage(error, "Failed to load messages"));
       setMessagesByConv((prev) =>
         prev[conversationId] ? prev : { ...prev, [conversationId]: emptyThread() }
       );
@@ -271,7 +271,7 @@ export default function Chat() {
         },
       }));
     } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to load older messages"));
+      notify.error(getErrorMessage(error, "Failed to load older messages"));
       setMessagesByConv((prev) => ({
         ...prev,
         [conversationId]: { ...prev[conversationId], loadingOlder: false },
@@ -304,7 +304,7 @@ export default function Chat() {
           fetched: true,
         });
       } catch (error) {
-        if (!ignore) toast.error(getErrorMessage(error, "Failed to load chats"));
+        if (!ignore) notify.error(getErrorMessage(error, "Failed to load chats"));
       } finally {
         if (!ignore) setLoadingList(false);
       }
@@ -317,10 +317,22 @@ export default function Chat() {
   }, [myId]);
 
   // Refresh the chat list now and then, so a visibility or region change on
-  // the other side disables sending without the user having to reload.
+  // the other side disables sending without the user having to reload. Also
+  // refresh when the tab gets focus again: a socket event can be missed when
+  // WebSockets are not available (for example on serverless hosting).
   useEffect(() => {
     const timer = setInterval(() => refreshConversations(), 30000);
-    return () => clearInterval(timer);
+    const onFocus = () => refreshConversations();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshConversations();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [refreshConversations]);
 
   // On phones an open conversation goes full-screen (CSS hides the top bar).
@@ -334,7 +346,10 @@ export default function Chat() {
     (event) => {
       if (event.type === "error") {
         if (event.client_id) failPending(event.client_id);
-        toast.error(event.detail || "Message failed");
+        notify.error("Message not sent", {
+          id: "chat-send-error",
+          description: event.detail || "Please try again.",
+        });
         // Re-fetch the list so can_send reflects a visibility/region mismatch.
         refreshConversations();
         return;
@@ -465,8 +480,11 @@ export default function Chat() {
       }
 
       loadMessages(id);
+      // Re-check the match state for the open chat at once, even when the
+      // socket is down: this shows the block warning before the user types.
+      refreshConversations();
     },
-    [loadMessages, markRead]
+    [loadMessages, markRead, refreshConversations]
   );
 
   const startChat = useCallback(
@@ -483,7 +501,7 @@ export default function Chat() {
         );
         selectConversation(res.data.id);
       } catch (error) {
-        toast.error(getErrorMessage(error, "Could not start chat"));
+        notify.error(getErrorMessage(error, "Could not start chat"));
       }
     },
     [selectConversation]
@@ -507,7 +525,7 @@ export default function Chat() {
       };
 
       if (!send({ type: "message", conversation_id: convId, content, client_id: clientId })) {
-        toast.error("Not connected. Reconnect before sending.");
+        notify.error("Not connected. Reconnect before sending.");
         return false;
       }
 
@@ -544,6 +562,29 @@ export default function Chat() {
 
   const activeConversation = conversations.find((c) => c.id === activeId) || null;
   const activeThread = activeId ? messagesByConv[activeId] : null;
+
+  // Show one warning notification whenever the open chat cannot send, and
+  // dismiss it as soon as the settings match again or another chat opens.
+  const blockedNoticeRef = useRef("");
+  useEffect(() => {
+    if (activeConversation?.can_send === false) {
+      const reason =
+        activeConversation.send_block_reason ||
+        `You and ${activeConversation.other_user.username} must match visibility and region settings to send messages.`;
+      const key = `${activeConversation.id}:${reason}`;
+      if (blockedNoticeRef.current !== key) {
+        blockedNoticeRef.current = key;
+        notify.warning("Sending is blocked", {
+          id: "chat-blocked",
+          description: reason,
+          duration: 6000,
+        });
+      }
+      return;
+    }
+    blockedNoticeRef.current = "";
+    notify.dismiss("chat-blocked");
+  }, [activeConversation]);
 
   return (
     <div className={`chat-shell ${activeId ? "chat-shell-open" : ""}`}>

@@ -125,16 +125,21 @@ async def create_user(user_create: UserCreate, request: Request, session: sessio
             headers={"Retry-After": str(retry_after)},
         )
 
+    # Store emails in lowercase so a login with different capital letters
+    # (phone keyboards often capitalise the first letter) still works.
+    email = user_create.email.strip().lower()
+    username = user_create.username.strip()
+
     # Check both unique columns first so the error names the field. The
     # IntegrityError catch below still covers two sign-ups racing each other.
-    if await session.scalar(select(User).where(User.email == user_create.email)):
+    if await session.scalar(select(User).where(func.lower(User.email) == email)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered")
-    if await session.scalar(select(User).where(User.username == user_create.username)):
+    if await session.scalar(select(User).where(User.username == username)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already taken")
 
     db_user = User(
-        email=user_create.email,
-        username=user_create.username,
+        email=email,
+        username=username,
         password=User.hash_password(user_create.password),
     )
     session.add(db_user)
@@ -157,7 +162,9 @@ async def login_user(
     session: session_dependency
 ):
     """Log in with email and password. Returns a JWT for the Authorization header."""
-    limit_key = f"login:{client_ip(request)}:{form_data.username.lower()}"
+    # Trim spaces and ignore email letter case, like the reset endpoint does.
+    email = form_data.username.strip().lower()
+    limit_key = f"login:{client_ip(request)}:{email}"
     retry_after = login_limiter.hit(limit_key)
     if retry_after:
         logger.warning("auth_rate_limited", extra={"action": "login", "retry_after_s": retry_after})
@@ -171,7 +178,7 @@ async def login_user(
     stmt = (
         select(User)
         .options(selectinload(User.groups).selectinload(Group.permissions))
-        .where(User.email == form_data.username)
+        .where(func.lower(User.email) == email)
     )
     user = await session.scalar(stmt)
     # Always run the password hash, with a dummy hash for unknown emails.

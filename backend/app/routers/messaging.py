@@ -161,11 +161,21 @@ def _block_reason(
         )
     shared_region = my_region_ids & other_region_ids
     if me.visibility == VisibilityLevel.region and not shared_region:
+        if other.visibility == VisibilityLevel.everyone:
+            return (
+                f"You are visible only in your regions, and {other.username} "
+                "is visible to Everyone. Messages need a shared region."
+            )
         return (
             f"Your regions do not match {other.username}'s regions. "
             "Add a shared region to send messages."
         )
     if other.visibility == VisibilityLevel.region and not shared_region:
+        if me.visibility == VisibilityLevel.everyone:
+            return (
+                f"{other.username} accepts messages only from their regions, "
+                "and you are visible to Everyone. Switch to Regional and add a shared region to send messages."
+            )
         return (
             f"{other.username} accepts messages only from their regions, "
             "and your regions do not match. Add a shared region to send messages."
@@ -724,8 +734,11 @@ async def chat_websocket(websocket: WebSocket, ticket: str = Query(...)):
     connected_at = time.perf_counter()
 
     # Only same-site pages may open the socket, and only with a fresh ticket.
-    if not _origin_allowed(websocket.headers.get("origin")):
-        logger.warning("ws_rejected", extra={"reason": "forbidden_origin"})
+    origin = websocket.headers.get("origin")
+    if not _origin_allowed(origin):
+        logger.warning(
+            "ws_rejected", extra={"reason": "forbidden_origin", "origin": origin}
+        )
         await websocket.accept()
         await websocket.close(code=4403)  # forbidden origin
         return

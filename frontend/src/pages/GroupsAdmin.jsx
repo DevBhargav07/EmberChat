@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import {
   Trash2,
   Plus,
@@ -47,7 +47,7 @@ export default function GroupsAdmin() {
       setGroups(groupsRes.data);
       setAllPermissions(permsRes.data);
     } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to load groups/permissions"));
+      notify.error(getErrorMessage(error, "Failed to load groups/permissions"));
     } finally {
       setLoading(false);
     }
@@ -75,20 +75,20 @@ export default function GroupsAdmin() {
 
   const handleCreateGroup = async () => {
     if (!newGroupName.trim()) {
-      toast.error("Group name is required");
+      notify.error("Group name is required");
       return;
     }
     setCreatingGroup(true);
     try {
       await createGroup(newGroupName.trim(), newGroupPermIds);
-      toast.success(`Group "${newGroupName.trim()}" created`);
+      notify.success(`Group "${newGroupName.trim()}" created`);
       setNewGroupName("");
       setNewGroupPermIds([]);
       setShowGroupPerms(false);
       setPermFilter("");
       load();
     } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to create group"));
+      notify.error(getErrorMessage(error, "Failed to create group"));
     } finally {
       setCreatingGroup(false);
     }
@@ -99,11 +99,11 @@ export default function GroupsAdmin() {
     setDeletingGroup(true);
     try {
       await deleteGroup(deleteTarget.id);
-      toast.success(`Deleted "${deleteTarget.name}"`);
+      notify.success(`Deleted "${deleteTarget.name}"`);
       setGroups((prev) => prev.filter((g) => g.id !== deleteTarget.id));
       setDeleteTarget(null);
     } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to delete group"));
+      notify.error(getErrorMessage(error, "Failed to delete group"));
     } finally {
       setDeletingGroup(false);
     }
@@ -111,7 +111,7 @@ export default function GroupsAdmin() {
 
   const handleCreatePermission = async () => {
     if (!newPerm.codename.trim() || !newPerm.name.trim() || !newPerm.model_name.trim()) {
-      toast.error("Codename, name, and model name are required");
+      notify.error("Codename, name, and model name are required");
       return;
     }
     setCreatingPerm(true);
@@ -122,11 +122,11 @@ export default function GroupsAdmin() {
         newPerm.model_name.trim(),
         newPerm.description.trim() || null
       );
-      toast.success(`Permission "${newPerm.codename.trim()}" created`);
+      notify.success(`Permission "${newPerm.codename.trim()}" created`);
       setNewPerm({ codename: "", name: "", model_name: "", description: "" });
       load();
     } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to create permission"));
+      notify.error(getErrorMessage(error, "Failed to create permission"));
     } finally {
       setCreatingPerm(false);
     }

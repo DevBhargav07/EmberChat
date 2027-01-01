@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { Globe, MapPin, Plus, Check, X, Clock, Send } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -43,7 +43,7 @@ export default function Regions() {
       setRegions(regionsRes.data || []);
       setRequests(requestsRes.data || []);
     } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to load regions"));
+      notify.error(getErrorMessage(error, "Failed to load regions"));
     }
   };
 
@@ -62,7 +62,7 @@ export default function Regions() {
         }
       } catch (error) {
         if (!ignore) {
-          toast.error(getErrorMessage(error, "Failed to load regions"));
+          notify.error(getErrorMessage(error, "Failed to load regions"));
         }
       } finally {
         if (!ignore) setLoading(false);
@@ -78,17 +78,17 @@ export default function Regions() {
   const handleCreateRegion = async () => {
     const name = regionName.trim();
     if (name.length < 2) {
-      toast.error("Region name must be at least 2 characters");
+      notify.error("Region name must be at least 2 characters");
       return;
     }
     setCreatingRegion(true);
     try {
       await createRegion(name);
-      toast.success(`Region "${name}" created`);
+      notify.success(`Region "${name}" created`);
       setRegionName("");
       await refresh();
     } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to create region"));
+      notify.error(getErrorMessage(error, "Failed to create region"));
     } finally {
       setCreatingRegion(false);
     }
@@ -97,18 +97,18 @@ export default function Regions() {
   const handleRequestRegion = async () => {
     const name = requestName.trim();
     if (name.length < 2) {
-      toast.error("Region name must be at least 2 characters");
+      notify.error("Region name must be at least 2 characters");
       return;
     }
     setSendingRequest(true);
     try {
       await createRegionRequest(name, requestReason.trim());
-      toast.success("Request sent to a superuser");
+      notify.success("Request sent to a superuser");
       setRequestName("");
       setRequestReason("");
       await refresh();
     } catch (error) {
-      toast.error(getErrorMessage(error, "Failed to send region request"));
+      notify.error(getErrorMessage(error, "Failed to send region request"));
     } finally {
       setSendingRequest(false);
     }
@@ -121,15 +121,15 @@ export default function Regions() {
     try {
       if (action === "approve") {
         await approveRegionRequest(request.id);
-        toast.success(`Region "${request.name}" created`);
+        notify.success(`Region "${request.name}" created`);
       } else {
         await rejectRegionRequest(request.id);
-        toast.success(`Request for "${request.name}" rejected`);
+        notify.success(`Request for "${request.name}" rejected`);
       }
       setReviewTarget(null);
       await refresh();
     } catch (error) {
-      toast.error(
+      notify.error(
         getErrorMessage(
           error,
           action === "approve" ? "Failed to approve request" : "Failed to reject request"

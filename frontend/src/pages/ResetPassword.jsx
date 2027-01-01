@@ -6,7 +6,7 @@ import {
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, Mail, Moon, Sun } from "lucide-react";
 import { confirmPasswordReset, validatePasswordResetToken } from "../api/auth";
 import { getErrorMessage } from "../api/errors";
@@ -54,28 +54,28 @@ export default function ResetPassword() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!password || !confirmPassword) {
-      toast.error("Please fill in both password fields");
+      notify.error("Please fill in both password fields");
       return;
     }
     if (password.length < 8) {
-      toast.error("Password must be at least 8 characters");
+      notify.error("Password must be at least 8 characters");
       return;
     }
     if (password !== confirmPassword) {
-      toast.error("Passwords do not match");
+      notify.error("Passwords do not match");
       return;
     }
 
     setLoading(true);
     try {
       const response = await confirmPasswordReset(token, password);
-      toast.success(response.data?.message || "Password reset successfully.");
+      notify.success(response.data?.message || "Password reset successfully.");
       navigate("/login", { replace: true });
     } catch (error) {
       const text = getErrorMessage(error, "Could not reset your password");
       setMessage(text);
       if (error.response?.status === 400) setStatus("invalid");
-      toast.error(text);
+      notify.error(text);
     } finally {
       setLoading(false);
     }

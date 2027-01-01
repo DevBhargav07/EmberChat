@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertCircle,
   ArrowDown,
@@ -145,7 +146,7 @@ export default function ChatWindow({
   };
 
   const placeholder = !aligned
-    ? "Sending disabled: visibility or region does not match"
+    ? "Sending disabled: settings do not match"
     : canSend
       ? "Type a message"
       : status === "offline"
@@ -263,11 +264,14 @@ export default function ChatWindow({
       </div>
 
       {!aligned && (
-        <div className="chat-alignment-warning" role="alert">
+        <div className="chat-alignment-warning" role="alert" aria-live="polite">
           <AlertCircle size={16} />
           <div className="chat-alignment-warning-body">
-            <strong>Match the requirement to send</strong>
+            <strong>Region or visibility mismatch: sending is off</strong>
             <span>{blockReason}</span>
+            <Link to="/chat/visibility" className="chat-alignment-link">
+              Open visibility settings
+            </Link>
           </div>
         </div>
       )}

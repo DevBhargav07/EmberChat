@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { ArrowLeft, Pencil, X, Check, ShieldCheck } from "lucide-react";
 import {
   getUserDetail,
@@ -67,7 +67,7 @@ export default function UserDetail() {
       const result = await fetchUserData();
       applyUserData(result);
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to load user");
+      notify.error(error.response?.data?.detail || "Failed to load user");
     }
   };
 
@@ -82,7 +82,7 @@ export default function UserDetail() {
         }
       } catch (error) {
         if (!ignore) {
-          toast.error(error.response?.data?.detail || "Failed to load user");
+          notify.error(error.response?.data?.detail || "Failed to load user");
         }
       } finally {
         if (!ignore) {
@@ -109,10 +109,10 @@ export default function UserDetail() {
     setSavingGroups(true);
     try {
       await updateUserGroups(user.id, selectedGroupIds);
-      toast.success("Groups updated");
+      notify.success("Groups updated");
       reload();
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to update groups");
+      notify.error(error.response?.data?.detail || "Failed to update groups");
     } finally {
       setSavingGroups(false);
     }
@@ -122,11 +122,11 @@ export default function UserDetail() {
     setSavingBasic(true);
     try {
       await updateUserBasic(user.id, basicForm.username, basicForm.email);
-      toast.success("User details updated");
+      notify.success("User details updated");
       setEditingBasic(false);
       reload();
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to update user");
+      notify.error(error.response?.data?.detail || "Failed to update user");
     } finally {
       setSavingBasic(false);
     }
@@ -150,11 +150,11 @@ export default function UserDetail() {
         setSavingActive(true);
         try {
           await updateUserActiveStatus(user.id, next);
-          toast.success(`User ${next ? "activated" : "deactivated"}`);
+          notify.success(`User ${next ? "activated" : "deactivated"}`);
           setConfirmAction(null);
           reload();
         } catch (error) {
-          toast.error(error.response?.data?.detail || "Failed to update status");
+          notify.error(error.response?.data?.detail || "Failed to update status");
         } finally {
           setSavingActive(false);
         }
@@ -175,11 +175,11 @@ export default function UserDetail() {
         setSavingSuperuser(true);
         try {
           await updateUserSuperuserStatus(user.id, next);
-          toast.success(`Superuser status ${next ? "granted" : "revoked"}`);
+          notify.success(`Superuser status ${next ? "granted" : "revoked"}`);
           setConfirmAction(null);
           reload();
         } catch (error) {
-          toast.error(error.response?.data?.detail || "Failed to update superuser status");
+          notify.error(error.response?.data?.detail || "Failed to update superuser status");
         } finally {
           setSavingSuperuser(false);
         }
