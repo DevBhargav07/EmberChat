@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { getMyProfile } from "../api/auth";
 import { FormatDate } from "../components/FormatDate";
 import GroupBadge from "../components/GroupBadge";
@@ -15,7 +15,7 @@ export default function Profile() {
         const response = await getMyProfile();
         setProfile(response.data);
       } catch (error) {
-        toast.error("Failed to load profile");
+        notify.error("Failed to load profile");
       } finally {
         setLoading(false);
       }

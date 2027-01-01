@@ -36,6 +36,31 @@ class LoginResponse(BaseModel):
     permissions: List[str]
     is_superuser: bool
 
+
+#------------------- Password reset -------------------------------
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetRequestOut(BaseModel):
+    message: str
+    # Only filled when EXPOSE_PASSWORD_RESET_LINK is on and no mail server is
+    # configured (local development).
+    reset_link: Optional[str] = None
+
+
+class PasswordResetValidateOut(BaseModel):
+    valid: bool
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class PasswordResetDoneOut(BaseModel):
+    message: str
+
 class ProfileResponse(BaseModel):
     id: int
     email: EmailStr
@@ -104,6 +129,34 @@ class RegionOut(BaseModel):
     name: str
 
     model_config = ConfigDict(from_attributes=True)
+
+class RegionCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+
+
+class RegionRequestCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+
+class RegionRequestReview(BaseModel):
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class RegionRequestOut(BaseModel):
+    id: int
+    name: str
+    reason: Optional[str] = None
+    status: str
+    requested_by_id: int
+    requested_by_username: str
+    region_id: Optional[int] = None
+    reviewed_by_id: Optional[int] = None
+    reviewed_by_username: Optional[str] = None
+    review_note: Optional[str] = None
+    created_at: datetime
+    reviewed_at: Optional[datetime] = None
+
 
 class VisibilityUpdate(BaseModel):
     visibility: str

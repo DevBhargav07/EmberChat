@@ -41,6 +41,14 @@ services:
       REDIS_URL: redis://cache:6379/0
       SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-change-me-0123456789abcdef}
       CORS_ORIGINS: http://localhost:5173
+      FRONTEND_URL: http://localhost:5173
+      # Email (password reset). Leave empty to skip sending mail.
+      MAIL_FROM: ${MAIL_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
       DATABASE_POOL_SIZE: "10"
       # Logging (see docs/LOGGING.md). JSON on stdout for log collectors.
       LOG_LEVEL: INFO

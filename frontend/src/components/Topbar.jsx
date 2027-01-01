@@ -1,10 +1,9 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { notify } from "../lib/notify";
 import { Menu, Moon, Sun, UserCircle, User, LogOut } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
-
 
 export default function Topbar({ onMenuClick }) {
   const { theme, toggleTheme } = useTheme();
@@ -12,6 +11,9 @@ export default function Topbar({ onMenuClick }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
+
+  // onhover of the profile tab
+  const hoverMessage = username ? username.trim() : "Account";
 
   // Close the dropdown when clicking anywhere outside it
   useEffect(() => {
@@ -32,7 +34,7 @@ export default function Topbar({ onMenuClick }) {
   const handleLogout = () => {
     setDropdownOpen(false);
     logout();
-    toast.info("You have been logged out");
+    notify.info("Signed out", { description: "You have been logged out." });
     navigate("/");
   };
 
@@ -55,7 +57,9 @@ export default function Topbar({ onMenuClick }) {
           onClick={toggleTheme}
           className="topbar-icon-btn"
           aria-label="Toggle theme"
-          title={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+          title={
+            theme === "light" ? "Switch to dark mode" : "Switch to light mode"
+          }
         >
           {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
         </button>
@@ -65,7 +69,7 @@ export default function Topbar({ onMenuClick }) {
             onClick={() => setDropdownOpen((prev) => !prev)}
             className="topbar-icon-btn"
             aria-label="Account menu"
-            title="Account"
+            title={hoverMessage}
           >
             <UserCircle size={20} />
           </button>
@@ -73,7 +77,10 @@ export default function Topbar({ onMenuClick }) {
           {dropdownOpen && (
             <div className="topbar-dropdown">
               <div className="topbar-dropdown-name">{username || "User"}</div>
-              <button className="topbar-dropdown-item" onClick={handleProfileClick}>
+              <button
+                className="topbar-dropdown-item"
+                onClick={handleProfileClick}
+              >
                 <User size={16} />
                 Profile
               </button>

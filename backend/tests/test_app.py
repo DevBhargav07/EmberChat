@@ -125,6 +125,22 @@ def test_duplicate_email_is_rejected(client):
     assert register(client, again).status_code == 400
 
 
+def test_register_lowercases_email_and_login_ignores_case_and_spaces(client):
+    credentials = _credentials()
+    mixed_email = f"Mixed-{uuid.uuid4().hex[:8]}@Example.COM"
+    payload = dict(credentials, email=mixed_email)
+    created = register(client, payload)
+    assert created.status_code == 201
+    assert created.json()["email"] == mixed_email.lower()
+
+    response = client.post(
+        "/auth/login",
+        data={"username": f"  {mixed_email.upper()}  ", "password": credentials["password"]},
+    )
+    assert response.status_code == 200
+    assert response.json()["access_token"]
+
+
 def test_profile_returns_id_and_direct_permissions(client):
     _, session = new_user(client)
     response = client.get("/users/me", headers=auth_headers(session["access_token"]))

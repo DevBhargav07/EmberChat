@@ -53,6 +53,9 @@ class SlidingWindowLimiter:
 # 5 login attempts per 5 minutes per (ip, email); 20 registrations per hour per ip.
 login_limiter = SlidingWindowLimiter(limit=5, window_seconds=300)
 register_limiter = SlidingWindowLimiter(limit=20, window_seconds=3600)
+# 5 reset link requests per 15 minutes per (ip, email); 10 confirm attempts per 15 minutes per ip.
+password_reset_limiter = SlidingWindowLimiter(limit=5, window_seconds=900)
+password_reset_confirm_limiter = SlidingWindowLimiter(limit=10, window_seconds=900)
 
 
 def client_ip(request) -> str:

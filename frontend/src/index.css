@@ -16,6 +16,7 @@
 @import "./styles/profile.css";
 @import "./styles/visibility.css";
 @import "./styles/chat.css";
+@import "./styles/notifications.css";
 @import "./styles/responsive.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));

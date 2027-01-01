@@ -3,6 +3,7 @@ import os
 import ssl
 import time
 import uuid
+from urllib.parse import urlparse
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
@@ -29,7 +30,11 @@ if settings.database_url.startswith("postgresql+asyncpg"):
         "statement_cache_size": 0,
         "prepared_statement_cache_size": 0,
         "prepared_statement_name_func": lambda: f"__asyncpg_{uuid.uuid4()}__",
-        "ssl": ssl_context
+        "ssl": (
+            False
+            if urlparse(settings.database_url).hostname in {"localhost", "127.0.0.1"}
+            else ssl_context
+        )
     }
 else:
     _connect_args = {}

@@ -31,6 +31,23 @@ class Settings(BaseSettings):
     slow_request_ms: float = 1000
     sql_query_warn_count: int = 10  # requests at or above this count log a warning
 
+    # Mail delivery. See docs/MAIL-SYSTEM-PLAN.md and app/services/mail.py.
+    # SMTP_HOST + MAIL_FROM are enough to enable email sending.
+    frontend_url: str = "http://localhost:5173"
+    mail_from: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+
+    # Password reset links.
+    password_reset_expire_minutes: int = 30
+    # Local development only: when no SMTP server is configured, return the
+    # reset link in the API response so the reset page can be opened. Never
+    # enable this in production.
+    expose_password_reset_link: bool = False
+
     @field_validator("secret_key")
     @classmethod
     def _warn_weak_secret(cls, value: str) -> str:
