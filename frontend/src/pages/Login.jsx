@@ -6,6 +6,7 @@ import { getErrorMessage } from "../api/errors";
 import { notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { ButtonLoader } from "../components/AppLoader";
 
 export default function Login() {
   const [formData, setFormData] = useState({ email: "", password: "" });
@@ -145,7 +146,7 @@ export default function Login() {
           </div>
 
           <button type="submit" disabled={loading} className="auth-btn">
-            <LogIn size={16} />
+            {loading ? <ButtonLoader /> : <LogIn size={16} />}
             {loading ? "Signing in..." : "Sign in"}
           </button>
         </div>

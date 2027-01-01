@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { AlertCircle, MessageCircle, Search, Settings2, Users } from "lucide-react";
 import Avatar from "./Avatar";
 import { formatTime, truncate } from "./chatUtils";
+import { PageLoader } from "../AppLoader";
 
 const STATUS_LABEL = {
   open: "Connected",
@@ -83,7 +84,7 @@ export default function ConversationList({
 
       <div className="chat-items">
         {loading ? (
-          <div className="chat-empty-list">Loading...</div>
+          <PageLoader compact label="Loading chats..." />
         ) : tab === "chats" ? (
           filteredChats.length === 0 ? (
             <div className="chat-empty-list">

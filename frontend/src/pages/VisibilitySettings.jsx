@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { getRegions, getMyVisibility, updateMyVisibility } from "../api/auth";
 import { clearChatLists } from "../components/chat/chatCache";
+import { PageLoader, ButtonLoader } from "../components/AppLoader";
 
 export default function VisibilitySettings() {
   const [regions, setRegions] = useState([]);
@@ -126,11 +127,8 @@ export default function VisibilitySettings() {
 
   if (loading) {
     return (
-      <div className="page-content visibility-page">
-        <div className="visibility-loading">
-          <div className="visibility-spinner" />
-          <p>Loading your visibility preferences...</p>
-        </div>
+      <div className="page-content">
+        <PageLoader label="Loading your visibility preferences..." />
       </div>
     );
   }
@@ -439,6 +437,7 @@ export default function VisibilitySettings() {
             onClick={handleSave}
             disabled={saving || (visibility === "region" && selectedRegionIds.length === 0)}
           >
+            {saving && <ButtonLoader />}
             {saving ? "Saving Preferences..." : "Save Visibility Settings"}
           </button>
         </div>

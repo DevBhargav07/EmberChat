@@ -12,6 +12,7 @@ import {
 } from "../api/auth";
 import { getErrorMessage } from "@/api/errors";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { PageLoader, ButtonLoader } from "../components/AppLoader";
 
 const STATUS_LABEL = {
   pending: "Pending",
@@ -143,10 +144,7 @@ export default function Regions() {
   if (loading) {
     return (
       <div className="page-content">
-        <div className="users-loading">
-          <div className="visibility-spinner" />
-          <p>Loading regions...</p>
-        </div>
+        <PageLoader label="Loading regions..." />
       </div>
     );
   }
@@ -216,7 +214,7 @@ export default function Regions() {
                   onClick={handleCreateRegion}
                   disabled={creatingRegion}
                 >
-                  <Plus size={15} />
+                  {creatingRegion ? <ButtonLoader /> : <Plus size={15} />}
                   {creatingRegion ? "Creating..." : "Create region"}
                 </button>
               </div>
@@ -341,7 +339,7 @@ export default function Regions() {
                   onClick={handleRequestRegion}
                   disabled={sendingRequest}
                 >
-                  <Send size={15} />
+                  {sendingRequest ? <ButtonLoader /> : <Send size={15} />}
                   {sendingRequest ? "Sending..." : "Send request"}
                 </button>
               </div>

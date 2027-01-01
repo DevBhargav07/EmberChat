@@ -12,6 +12,7 @@ import { confirmPasswordReset, validatePasswordResetToken } from "../api/auth";
 import { getErrorMessage } from "../api/errors";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { PageLoader, ButtonLoader } from "../components/AppLoader";
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
@@ -134,7 +135,7 @@ export default function ResetPassword() {
 
         {status === "checking" && (
           <div className="auth-form">
-            <p className="auth-note">Please wait...</p>
+            <PageLoader compact label="Checking your reset link..." />
           </div>
         )}
 
@@ -202,7 +203,7 @@ export default function ResetPassword() {
             </div>
 
             <button type="submit" disabled={loading} className="auth-btn">
-              <Lock size={16} />
+              {loading ? <ButtonLoader /> : <Lock size={16} />}
               {loading ? "Resetting password..." : "Reset password"}
             </button>
 

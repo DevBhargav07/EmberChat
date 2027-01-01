@@ -3,6 +3,7 @@ import { notify } from "../lib/notify";
 import { getMyProfile } from "../api/auth";
 import { FormatDate } from "../components/FormatDate";
 import GroupBadge from "../components/GroupBadge";
+import { PageLoader } from "../components/AppLoader";
 import { ShieldCheck } from "lucide-react";
 
 export default function Profile() {
@@ -26,10 +27,7 @@ export default function Profile() {
   if (loading)
     return (
       <div className="page-content">
-        <div className="users-loading">
-          <div className="visibility-spinner" />
-          <p>Loading profile...</p>
-        </div>
+        <PageLoader label="Loading profile..." />
       </div>
     );
 

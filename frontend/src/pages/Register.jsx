@@ -5,6 +5,7 @@ import { Eye, EyeOff, UserPlus, Moon, Sun } from "lucide-react";
 import { registerUser } from "../api/auth";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { ButtonLoader } from "../components/AppLoader";
 
 export default function Register() {
   const [formData, setFormData] = useState({
@@ -178,7 +179,7 @@ export default function Register() {
           </div>
 
           <button type="submit" disabled={loading} className="auth-btn">
-            <UserPlus size={16} />
+            {loading ? <ButtonLoader /> : <UserPlus size={16} />}
             {loading ? "Creating account..." : "Create account"}
           </button>
         </div>

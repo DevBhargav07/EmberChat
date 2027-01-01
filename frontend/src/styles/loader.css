@@ -1,0 +1,205 @@
+/* ==========================================================================
+   APP LOADER
+   One central loader built from the chat bubble logo.
+   The outer line draws around the bubble, then the three dots appear.
+
+   AppLoader props:
+   - variant "line"   : outline only (default)
+   - variant "bubble" : blue filled bubble with a white line
+   - tone "auto"      : logo blue on light theme, white on dark theme
+   - tone "light"     : always white (use on dark or coloured surfaces)
+
+   PageLoader  : centred loader for a page or panel
+   ButtonLoader: small white loader for a busy button
+   ========================================================================== */
+
+.app-loader {
+  --loader-blue: #6366f1;
+  --loader-line: #6366f1;
+  --loader-dot: #6366f1;
+
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: var(--text-muted, #6b7280);
+}
+
+/* Dark theme: a blue line is dim, so the line turns white. */
+:root[data-theme="dark"] .app-loader {
+  --loader-line: #ffffff;
+  --loader-dot: #ffffff;
+}
+
+/* Forced white line, for dark backgrounds and coloured buttons. */
+.app-loader.tone-light {
+  --loader-line: #ffffff;
+  --loader-dot: #ffffff;
+}
+
+.app-loader-icon {
+  display: block;
+  overflow: visible;
+  animation: loader-breathe 2.4s ease-in-out infinite;
+}
+
+.app-loader-bubble {
+  fill: none;
+  stroke: var(--loader-line);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: loader-draw 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+.app-loader-dot {
+  fill: var(--loader-dot);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: loader-dot 2.4s ease-in-out infinite;
+}
+
+.app-loader-dot.dot-1 { animation-delay: 0s; }
+.app-loader-dot.dot-2 { animation-delay: 0.1s; }
+.app-loader-dot.dot-3 { animation-delay: 0.2s; }
+
+/* Bubble variant: blue fill with a white line and white dots. */
+.app-loader.variant-bubble .app-loader-bubble {
+  fill: var(--loader-blue);
+  stroke: #ffffff;
+  animation:
+    loader-draw 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite,
+    loader-fill-blue 2.4s ease-in-out infinite;
+}
+
+.app-loader.variant-bubble .app-loader-dot {
+  fill: #ffffff;
+}
+
+.app-loader-label {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: inherit;
+  animation: loader-label-pulse 2.4s ease-in-out infinite;
+}
+
+/* ---- Page loader: one block for every page or panel ---- */
+.page-loader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 55vh;
+  padding: 60px 20px;
+}
+
+.page-loader.compact {
+  min-height: 0;
+  padding: 24px 0;
+}
+
+.page-loader .app-loader {
+  gap: 16px;
+}
+
+.page-loader .app-loader-label {
+  font-size: 14px;
+}
+
+/* ---- Button loader: small white loader inside a busy button ---- */
+.app-loader.btn-loader {
+  flex-direction: row;
+  gap: 0;
+  color: inherit;
+  vertical-align: middle;
+}
+
+.btn-loader .app-loader-icon {
+  animation: none;
+}
+
+@keyframes loader-draw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  55% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  88% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes loader-fill-blue {
+  0%, 20% {
+    fill-opacity: 0;
+  }
+  50%, 88% {
+    fill-opacity: 1;
+  }
+  100% {
+    fill-opacity: 0;
+  }
+}
+
+@keyframes loader-dot {
+  0%, 40% {
+    opacity: 0;
+    transform: scale(0);
+  }
+  56% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+  64%, 88% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0);
+  }
+}
+
+@keyframes loader-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+@keyframes loader-label-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-loader-icon,
+  .app-loader-bubble,
+  .app-loader-dot,
+  .app-loader-label {
+    animation: none;
+  }
+  .app-loader-bubble {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  .app-loader.variant-bubble .app-loader-bubble {
+    fill-opacity: 1;
+  }
+  .app-loader-dot {
+    opacity: 1;
+    transform: none;
+  }
+}

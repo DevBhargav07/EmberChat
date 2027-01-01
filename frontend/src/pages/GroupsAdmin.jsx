@@ -20,6 +20,7 @@ import {
 import { getErrorMessage } from "@/api/errors";
 import GroupBadge from "../components/GroupBadge";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { PageLoader, ButtonLoader } from "../components/AppLoader";
 
 export default function GroupsAdmin() {
   const [groups, setGroups] = useState([]);
@@ -135,10 +136,7 @@ export default function GroupsAdmin() {
   if (loading) {
     return (
       <div className="page-content">
-        <div className="users-loading">
-          <div className="visibility-spinner" />
-          <p>Loading groups...</p>
-        </div>
+        <PageLoader label="Loading groups..." />
       </div>
     );
   }
@@ -295,7 +293,7 @@ export default function GroupsAdmin() {
               onClick={handleCreateGroup}
               disabled={creatingGroup}
             >
-              <Plus size={15} />
+              {creatingGroup ? <ButtonLoader /> : <Plus size={15} />}
               {creatingGroup ? "Creating..." : "Create group"}
             </button>
           </div>
@@ -367,7 +365,7 @@ export default function GroupsAdmin() {
               onClick={handleCreatePermission}
               disabled={creatingPerm}
             >
-              <KeyRound size={15} />
+              {creatingPerm ? <ButtonLoader /> : <KeyRound size={15} />}
               {creatingPerm ? "Creating..." : "Create permission"}
             </button>
           </div>

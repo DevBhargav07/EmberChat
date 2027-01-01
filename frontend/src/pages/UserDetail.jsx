@@ -14,6 +14,7 @@ import { FormatDate } from "../components/FormatDate";
 import GroupBadge from "../components/GroupBadge";
 import { useAuth } from "../context/AuthContext";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { PageLoader, ButtonLoader } from "../components/AppLoader";
 export default function UserDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -189,10 +190,7 @@ export default function UserDetail() {
 
   if (loading) return (
     <div className="page-content">
-      <div className="users-loading">
-        <div className="visibility-spinner" />
-        <p>Loading user...</p>
-      </div>
+      <PageLoader label="Loading user..." />
     </div>
   );
   if (!user) return <div className="page-content">User not found.</div>;
@@ -256,7 +254,7 @@ export default function UserDetail() {
             />
             <div className="profile-edit-actions">
               <button type="button" className="modal-btn-primary" onClick={handleSaveBasic} disabled={savingBasic}>
-                <Check size={15} />
+                {savingBasic ? <ButtonLoader /> : <Check size={15} />}
                 {savingBasic ? "Saving..." : "Save"}
               </button>
               <button
@@ -338,6 +336,7 @@ export default function UserDetail() {
               ))}
             </div>
             <button className="modal-btn-primary" onClick={handleSaveGroups} disabled={savingGroups}>
+              {savingGroups && <ButtonLoader />}
               {savingGroups ? "Saving..." : "Save groups"}
             </button>
           </>
