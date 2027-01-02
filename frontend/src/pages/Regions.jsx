@@ -77,6 +77,7 @@ export default function Regions() {
   }, []);
 
   const handleCreateRegion = async () => {
+    if (creatingRegion) return;
     const name = regionName.trim();
     if (name.length < 2) {
       notify.error("Region name must be at least 2 characters");
@@ -96,6 +97,7 @@ export default function Regions() {
   };
 
   const handleRequestRegion = async () => {
+    if (sendingRequest) return;
     const name = requestName.trim();
     if (name.length < 2) {
       notify.error("Region name must be at least 2 characters");
@@ -172,7 +174,12 @@ export default function Regions() {
 
       {/* Existing regions */}
       <div className="profile-section">
-        <h2>Available regions</h2>
+        <div className="section-heading-row">
+          <h2>Available regions</h2>
+          <span className="section-count-pill">
+            {regions.length} region{regions.length === 1 ? "" : "s"}
+          </span>
+        </div>
         {regions.length === 0 ? (
           <p className="profile-empty">No regions yet.</p>
         ) : (
@@ -197,33 +204,37 @@ export default function Regions() {
                 <label className="admin-field-label" htmlFor="new-region-name">
                   Region name
                 </label>
-                <input
-                  id="new-region-name"
-                  type="text"
-                  className="admin-input"
-                  placeholder="Region name (for example: Bengaluru)"
-                  value={regionName}
-                  onChange={(e) => setRegionName(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleCreateRegion()}
-                />
-              </div>
-              <div className="admin-submit-row">
-                <button
-                  type="button"
-                  className="modal-btn-primary"
-                  onClick={handleCreateRegion}
-                  disabled={creatingRegion}
-                >
-                  {creatingRegion ? <ButtonLoader /> : <Plus size={15} />}
-                  {creatingRegion ? "Creating..." : "Create region"}
-                </button>
+                <div className="admin-inline-create">
+                  <input
+                    id="new-region-name"
+                    type="text"
+                    className="admin-input"
+                    placeholder="Region name (for example: Bengaluru)"
+                    value={regionName}
+                    onChange={(e) => setRegionName(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleCreateRegion()}
+                    disabled={creatingRegion}
+                  />
+                  <button
+                    type="button"
+                    className="modal-btn-primary admin-create-btn"
+                    onClick={handleCreateRegion}
+                    disabled={creatingRegion}
+                  >
+                    {creatingRegion ? <ButtonLoader /> : <Plus size={15} />}
+                    {creatingRegion ? "Creating..." : "Create"}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
           {/* Superuser: pending requests */}
           <div className="profile-section">
-            <h2>Pending requests</h2>
+            <div className="section-heading-row">
+              <h2>Pending requests</h2>
+              <span className="section-count-pill">{pendingRequests.length} pending</span>
+            </div>
             {pendingRequests.length === 0 ? (
               <p className="profile-empty">No pending requests.</p>
             ) : (
@@ -310,14 +321,26 @@ export default function Regions() {
                 <label className="admin-field-label" htmlFor="request-region-name">
                   Region name
                 </label>
-                <input
-                  id="request-region-name"
-                  type="text"
-                  className="admin-input"
-                  placeholder="Region name (for example: Bengaluru)"
-                  value={requestName}
-                  onChange={(e) => setRequestName(e.target.value)}
-                />
+                <div className="admin-inline-create">
+                  <input
+                    id="request-region-name"
+                    type="text"
+                    className="admin-input"
+                    placeholder="Region name (for example: Bengaluru)"
+                    value={requestName}
+                    onChange={(e) => setRequestName(e.target.value)}
+                    disabled={sendingRequest}
+                  />
+                  <button
+                    type="button"
+                    className="modal-btn-primary admin-create-btn"
+                    onClick={handleRequestRegion}
+                    disabled={sendingRequest}
+                  >
+                    {sendingRequest ? <ButtonLoader /> : <Send size={15} />}
+                    {sendingRequest ? "Sending..." : "Send"}
+                  </button>
+                </div>
               </div>
               <div className="admin-field">
                 <label className="admin-field-label" htmlFor="request-region-reason">
@@ -331,17 +354,6 @@ export default function Regions() {
                   value={requestReason}
                   onChange={(e) => setRequestReason(e.target.value)}
                 />
-              </div>
-              <div className="admin-submit-row">
-                <button
-                  type="button"
-                  className="modal-btn-primary"
-                  onClick={handleRequestRegion}
-                  disabled={sendingRequest}
-                >
-                  {sendingRequest ? <ButtonLoader /> : <Send size={15} />}
-                  {sendingRequest ? "Sending..." : "Send request"}
-                </button>
               </div>
             </div>
           </div>
