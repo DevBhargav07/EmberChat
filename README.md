@@ -2,7 +2,7 @@
 
 A full-stack real-time chat application built to practice backend architecture, system design, authentication, authorization, database modeling, and modern frontend development.
 
-**Live demo:** https://project-chat-app-alpha.vercel.app
+**Live demo:** [EmberChat](https://emberchat.amplify.app/)
 
 ## Overview
 
