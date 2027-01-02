@@ -398,6 +398,46 @@
   border-top: 1px solid var(--border);
 }
 
+/* Inline create row: input + button on one line */
+.admin-inline-create {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.admin-inline-create .admin-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.admin-create-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  justify-content: center;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* Inline permission form: all fields and the Create button on one row */
+.admin-perm-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.admin-perm-inline .admin-field {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.admin-perm-inline .admin-create-btn {
+  flex: 0 0 auto;
+  padding: 10px 16px;
+  white-space: nowrap;
+}
+
 /* ==========================================================================
    PROFILE PAGE RESPONSIVE
    ========================================================================== */
@@ -428,6 +468,22 @@
 
   .admin-form-row {
     grid-template-columns: 1fr;
+  }
+
+  .admin-inline-create {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-create-btn {
+    width: 100%;
+    justify-content: center;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .admin-perm-inline .admin-field {
+    flex-basis: 100%;
   }
 }
 
