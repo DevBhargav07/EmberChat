@@ -4,6 +4,7 @@ import { getMyProfile } from "../api/auth";
 import { FormatDate } from "../components/FormatDate";
 import GroupBadge from "../components/GroupBadge";
 import { PageLoader } from "../components/AppLoader";
+import InfoTip from "../components/InfoTip";
 import { ShieldCheck } from "lucide-react";
 
 export default function Profile() {
@@ -98,7 +99,17 @@ export default function Profile() {
       </div>
 
       <div className="profile-section">
-        <h2>Permissions</h2>
+        <div className="title-with-info">
+          <h2>Permissions</h2>
+          <InfoTip
+            title="Your permissions"
+            text="Permissions come from your groups or from a direct grant. A superuser passes every check."
+            sections={[
+              ["Groups:", "Every group gives its permissions to all its members."],
+              ["Direct grants:", "A permission can also be given to one user directly."],
+            ]}
+          />
+        </div>
         {profile.permissions.length === 0 ? (
           <p className="profile-empty">No permissions assigned.</p>
         ) : (

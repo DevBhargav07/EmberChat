@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom";
 import { Eye, MessageCircle, ShieldCheck, UserCheck, Users, Sparkles } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import InfoTip from "../components/InfoTip";
+import GettingStarted from "../components/GettingStarted";
 
 export default function Dashboard() {
   const { username, hasPermission, isSuperuser } = useAuth();
@@ -13,12 +15,27 @@ export default function Dashboard() {
             <Sparkles size={14} />
             <span>Workspace Online</span>
           </div>
-          <h1>Welcome back, {username || "Member"}! 👋</h1>
+          <div className="title-with-info">
+            <h1>Welcome back, {username || "Member"}! 👋</h1>
+            <InfoTip
+              title="How this app works"
+              text="Pick a card below to open a section. Two people can chat only when their visibility and region settings match."
+              sections={[
+                ["Direct Chat:", "Send 1-to-1 messages in real time. Messages are deleted 24 hours after they are sent."],
+                ["Chat Visibility:", "Choose Everyone, Selected Regions, or Nobody. Both people must match to send."],
+                ["Team Directory:", "Shown when you have the view_users permission. Open a member to see details."],
+                ["Account Profile:", "See your groups, permissions and account details."],
+                ["Admin & Permissions:", "Shown to superusers and change_groups users. Create groups and permissions."],
+              ]}
+            />
+          </div>
           <p className="dashboard-subtitle">
             Manage your conversations, adjust your regional presence, and collaborate with your team securely.
           </p>
         </div>
       </div>
+
+      <GettingStarted />
 
       <div className="dashboard-grid">
         <Link to="/chat" className="dashboard-card">

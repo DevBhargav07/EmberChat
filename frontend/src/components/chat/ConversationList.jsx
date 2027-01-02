@@ -4,6 +4,7 @@ import { AlertCircle, MessageCircle, Search, Settings2, Users } from "lucide-rea
 import Avatar from "./Avatar";
 import { formatTime, truncate } from "./chatUtils";
 import { PageLoader } from "../AppLoader";
+import InfoTip from "../InfoTip";
 
 const STATUS_LABEL = {
   open: "Connected",
@@ -37,6 +38,16 @@ export default function ConversationList({
       <div className="chat-list-header">
         <div className="chat-list-title">
           Messages
+          <InfoTip
+            title="About chat"
+            text="Chats lists your conversations. People lists members you can start a chat with."
+            sections={[
+              ["Real-time:", "Messages arrive at once when the green dot shows a live connection."],
+              ["24 hours:", "Every message is deleted 24 hours after it is sent."],
+              ["Sending rule:", "You and the other person must match visibility and region settings to send. You can always read old messages."],
+              ["Receipts:", "One tick means sent. Two ticks mean received or seen."],
+            ]}
+          />
           <span
             className={`chat-conn chat-conn-${status}`}
             title={STATUS_LABEL[status]}

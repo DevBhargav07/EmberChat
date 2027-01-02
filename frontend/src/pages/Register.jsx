@@ -6,6 +6,7 @@ import { registerUser } from "../api/auth";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { ButtonLoader } from "../components/AppLoader";
+import InfoTip from "../components/InfoTip";
 
 export default function Register() {
   const [formData, setFormData] = useState({
@@ -42,8 +43,12 @@ export default function Register() {
       notify.error("Please enter a valid email address");
       return false;
     }
-    if (password.length < 6) {
-      notify.error("Password must be at least 6 characters");
+    if (username.trim().length < 5) {
+      notify.error("Username must be at least 5 characters");
+      return false;
+    }
+    if (password.length < 8) {
+      notify.error("Password must be at least 8 characters");
       return false;
     }
     if (password !== confirmPassword) {
@@ -99,7 +104,18 @@ export default function Register() {
       <form onSubmit={handleSubmit} className="auth-card" noValidate>
         <div className="auth-header">
           <div className="auth-brand-badge">MA</div>
-          <h1 className="auth-title">Create an account</h1>
+          <div className="title-with-info auth-title-row">
+            <h1 className="auth-title">Create an account</h1>
+            <InfoTip
+              title="Create your account"
+              text="Fill in the form, then sign in with the same email and password."
+              sections={[
+                ["Username:", "At least 5 characters."],
+                ["Email:", "Use a real address. You sign in with it."],
+                ["Password:", "At least 8 characters."],
+              ]}
+            />
+          </div>
           <p className="auth-subtitle">Get started with MyApp in a few seconds</p>
         </div>
 
@@ -137,7 +153,7 @@ export default function Register() {
                 type={showPassword ? "text" : "password"}
                 name="password"
                 autoComplete="new-password"
-                placeholder="Create a password (min 6 chars)"
+                placeholder="Create a password (min 8 chars)"
                 value={formData.password}
                 onChange={handleChange}
                 className="form-input"

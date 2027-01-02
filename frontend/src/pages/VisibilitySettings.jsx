@@ -10,8 +10,8 @@ import {
   AlertCircle,
   Sparkles,
   RotateCcw,
-  Info,
 } from "lucide-react";
+import InfoTip from "../components/InfoTip";
 import { getRegions, getMyVisibility, updateMyVisibility } from "../api/auth";
 import { clearChatLists } from "../components/chat/chatCache";
 import { PageLoader, ButtonLoader } from "../components/AppLoader";
@@ -152,6 +152,16 @@ export default function VisibilitySettings() {
               <CurrentIcon size={14} />
               <span>{currentModeInfo.label}</span>
             </span>
+            <InfoTip
+              title="How visibility and privacy work"
+              text="Visibility controls who can find you and who can chat with you. Instant changes: the People tab updates at once."
+              sections={[
+                ["Everyone (Public):", "You appear in the global directory. Other Everyone members can find you and chat with you. Regional members need a shared region."],
+                ["Selected Regions Only:", "Only members who share at least one region with you can find you. Matching works both ways."],
+                ["Nobody (Invisible):", "You are hidden and cannot send or receive messages until you pick Everyone or Selected Regions again."],
+                ["Sending rule:", "You and the other person must match. If you choose Invisible or your regions do not match, sending stops until the settings match again. You can still read old messages."],
+              ]}
+            />
           </div>
           <p className="visibility-subtitle">
             Control your presence across the organization. Determine who can discover your profile,
@@ -282,7 +292,13 @@ export default function VisibilitySettings() {
         <div className="visibility-section regions-picker-section">
           <div className="regions-picker-header">
             <div>
-              <h2 className="visibility-section-title">Configure Your Active Regions</h2>
+              <div className="title-with-info">
+                <h2 className="visibility-section-title">Configure Your Active Regions</h2>
+                <InfoTip
+                  title="Active regions"
+                  text="Select every region you belong to. Members in any of these regions can see and chat with you while you use Selected Regions."
+                />
+              </div>
               <p className="regions-picker-sub">
                 Choose the regions you belong to. Members assigned to any of these regions will be able
                 to see and chat with you.
@@ -379,35 +395,6 @@ export default function VisibilitySettings() {
           </div>
         </div>
       )}
-
-      {/* Info Callout */}
-      <div className="visibility-info-card">
-        <div className="visibility-info-icon">
-          <Info size={20} />
-        </div>
-        <div className="visibility-info-body">
-          <h4>How Visibility & Privacy Work</h4>
-          <ul>
-            <li>
-              <strong>Instant updates:</strong> Changing your visibility immediately updates who can
-              find you in the People tab.
-            </li>
-            <li>
-              <strong>Send only when the match is valid:</strong> If you choose Invisible, or if your
-              regions do not match the other person's, sending stops until the settings match again.
-              You can still read your old messages.
-            </li>
-            <li>
-              <strong>Everyone and Regional must match too:</strong> A Regional user can chat only with
-              users in a shared region, even when the other user is visible to Everyone.
-            </li>
-            <li>
-              <strong>Regional discovery:</strong> Matching is bidirectional. If User A is in Europe and
-              User B is in Europe, they both see each other when regional matching is enabled.
-            </li>
-          </ul>
-        </div>
-      </div>
 
       {/* Floating or Bottom Action Bar */}
       <div className="visibility-actions-bar">

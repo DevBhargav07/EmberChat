@@ -5,6 +5,7 @@ import { Search, Users as UsersIcon, Shield, UserRound } from "lucide-react";
 import { getAllUsers } from "../api/auth";
 import { FormatDate } from "../components/FormatDate";
 import GroupBadge from "../components/GroupBadge";
+import InfoTip from "../components/InfoTip";
 import { PageLoader } from "../components/AppLoader";
 
 // One color pair per member, picked from the username so the same member
@@ -80,6 +81,15 @@ export default function Users() {
           <div className="users-title-badge">
             <h1>All Users</h1>
             <span className="users-count-tag">{users.length} members</span>
+            <InfoTip
+              title="About the directory"
+              text="The directory lists every member. Open a row to view details, groups, and status."
+              sections={[
+                ["Search:", "Filter by username, email or group name."],
+                ["Role:", "Admin means superuser. A superuser passes every permission check."],
+                ["Access:", "You need the view_users permission to open this page."],
+              ]}
+            />
           </div>
           <p className="users-subtitle">
             Browse and manage all registered members across your organization.

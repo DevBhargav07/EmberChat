@@ -12,6 +12,7 @@ import {
 } from "../api/auth";
 import { getErrorMessage } from "@/api/errors";
 import ConfirmDialog from "../components/ConfirmDialog";
+import InfoTip from "../components/InfoTip";
 import { PageLoader, ButtonLoader } from "../components/AppLoader";
 
 const STATUS_LABEL = {
@@ -162,7 +163,20 @@ export default function Regions() {
             <Globe size={22} />
           </span>
           <div>
-            <h1>Regions</h1>
+            <div className="title-with-info">
+              <h1>Regions</h1>
+              <InfoTip
+                title="About regions"
+                text={isSuperuser
+                  ? "Create regions and review requests from users. Regions group people for regional visibility."
+                  : "See all regions. Ask a superuser to create a new region."}
+                sections={[
+                  ["Available regions:", "Every region in the workspace. Members pick their regions on the Visibility page."],
+                  ["Create a new region:", "Superusers create a region directly."],
+                  ["Request a new region:", "Members send a request. A superuser approves or rejects it. One request per region can be pending at a time."],
+                ]}
+              />
+            </div>
             <p className="visibility-subtitle">
               {isSuperuser
                 ? "Create new regions and review requests from users."

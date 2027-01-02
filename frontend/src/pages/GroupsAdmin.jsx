@@ -20,6 +20,7 @@ import {
 import { getErrorMessage } from "@/api/errors";
 import GroupBadge from "../components/GroupBadge";
 import ConfirmDialog from "../components/ConfirmDialog";
+import InfoTip from "../components/InfoTip";
 import { PageLoader, ButtonLoader } from "../components/AppLoader";
 
 export default function GroupsAdmin() {
@@ -149,7 +150,19 @@ export default function GroupsAdmin() {
             <ShieldCheck size={22} />
           </span>
           <div>
-            <h1>Groups &amp; Permissions</h1>
+            <div className="title-with-info">
+              <h1>Groups &amp; Permissions</h1>
+              <InfoTip
+                title="About groups and permissions"
+                text="Groups hold permissions. A user gets every permission of every group they belong to."
+                sections={[
+                  ["Existing groups:", "Each card lists its permissions. Use the trash button to delete a group."],
+                  ["Create a new group:", "Type a name, pick permissions if you want, then Select. A new group starts with no users."],
+                  ["Create a new permission:", "Codename is the check the backend uses (for example view_users). Model name groups related permissions (for example users). Display name is the readable label."],
+                  ["Needed permissions:", "This page needs change_groups. Creating or deleting groups also needs add_groups or delete_groups."],
+                ]}
+              />
+            </div>
             <p className="visibility-subtitle">
               Review existing groups, create new groups, and define permissions.
             </p>

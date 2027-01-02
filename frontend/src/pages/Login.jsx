@@ -7,6 +7,7 @@ import { notify } from "../lib/notify";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { ButtonLoader } from "../components/AppLoader";
+import InfoTip from "../components/InfoTip";
 
 export default function Login() {
   const [formData, setFormData] = useState({ email: "", password: "" });
@@ -99,7 +100,17 @@ export default function Login() {
       <form onSubmit={handleSubmit} className="auth-card" noValidate>
         <div className="auth-header">
           {/* <div className="auth-brand-badge">ChaT</div> */}
-          <h1 className="auth-title">Welcome back</h1>
+          <div className="title-with-info auth-title-row">
+            <h1 className="auth-title">Welcome back</h1>
+            <InfoTip
+              title="Sign in help"
+              text="Sign in with your email and password. New here? Click Sign up below to create an account."
+              sections={[
+                ["Forgot password?", "Click the link under the password box. We send a reset link to your email."],
+                ["New account:", "Click Sign up. Use a username (5+ characters), a real email, and a password (8+ characters)."],
+              ]}
+            />
+          </div>
           <p className="auth-subtitle">Sign in to continue to your account</p>
         </div>
 
@@ -151,10 +162,10 @@ export default function Login() {
           </button>
         </div>
 
-        {/* <p className="auth-footer">
+        <p className="auth-footer">
           Don't have an account?
           <Link to="/signup">Sign up</Link>
-        </p> */}
+        </p>
       </form>
     </div>
   );

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Avatar from "./Avatar";
 import AppLoader from "../AppLoader";
+import InfoTip from "../InfoTip";
 import { dayLabel, formatTime } from "./chatUtils";
 
 const RECEIPT_TITLE = {
@@ -164,7 +165,18 @@ export default function ChatWindow({
         </button>
         <Avatar name={conversation.other_user.username} size={40} />
         <div>
-          <div className="chat-window-name">{conversation.other_user.username}</div>
+          <div className="chat-window-name title-with-info">
+            {conversation.other_user.username}
+            <InfoTip
+              title="About this chat"
+              text="Messages are sent in real time and deleted 24 hours after they are sent."
+              sections={[
+                ["Receipts:", "One tick means sent. Two ticks mean received or seen."],
+                ["Typing:", "The header shows when the other person is typing."],
+                ["Sending blocked:", "If visibility or regions do not match, the send box locks until both match."],
+              ]}
+            />
+          </div>
           <div className={`chat-window-sub ${typing ? "chat-typing" : ""}`}>
             {typing ? (
               <>

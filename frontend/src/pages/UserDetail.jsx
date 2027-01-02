@@ -14,6 +14,7 @@ import { FormatDate } from "../components/FormatDate";
 import GroupBadge from "../components/GroupBadge";
 import { useAuth } from "../context/AuthContext";
 import ConfirmDialog from "../components/ConfirmDialog";
+import InfoTip from "../components/InfoTip";
 import { PageLoader, ButtonLoader } from "../components/AppLoader";
 export default function UserDetail() {
   const { id } = useParams();
@@ -310,7 +311,15 @@ export default function UserDetail() {
       </div>
 
       <div className="profile-section">
-        <h2>Groups</h2>
+        <div className="title-with-info">
+          <h2>Groups</h2>
+          <InfoTip
+            title="User groups"
+            text={canManageGroups
+              ? "Select the groups for this user, then click Save groups. Each group gives its permissions at once."
+              : "These are the groups of this member. You need the change_users permission to edit them."}
+          />
+        </div>
         {!canManageGroups ? (
           user.groups.length === 0 ? (
             <p className="profile-empty">No groups assigned.</p>
