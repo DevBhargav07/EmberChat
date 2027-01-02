@@ -106,14 +106,16 @@ export default function ConversationList({
               const preview = isTyping
                 ? "typing..."
                 : last
-                  ? `${lastIsMine ? "You: " : ""}${truncate(last.content, 20)}`
+                  ? `${lastIsMine ? "You: " : ""}${truncate(last.content, 34)}`
                   : "No recent messages";
 
               return (
                 <button
                   key={c.id}
                   type="button"
-                  className={`chat-item ${activeId === c.id ? "chat-item-active" : ""}`}
+                  className={`chat-item ${activeId === c.id ? "chat-item-active" : ""} ${
+                    c.unread_count > 0 ? "chat-item-unread" : ""
+                  }`}
                   onClick={() => onSelect(c.id)}
                 >
                   <Avatar name={c.other_user.username} />

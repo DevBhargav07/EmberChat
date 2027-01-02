@@ -210,14 +210,26 @@ export default function GroupsAdmin() {
             <label className="admin-field-label" htmlFor="new-group-name">
               Group name
             </label>
-            <input
-              id="new-group-name"
-              type="text"
-              placeholder="For example: Support"
-              value={newGroupName}
-              onChange={(e) => setNewGroupName(e.target.value)}
-              className="admin-input"
-            />
+            <div className="admin-inline-create">
+              <input
+                id="new-group-name"
+                type="text"
+                placeholder="For example: Support"
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleCreateGroup()}
+                className="admin-input"
+              />
+              <button
+                type="button"
+                className="modal-btn-primary admin-create-btn"
+                onClick={handleCreateGroup}
+                disabled={creatingGroup}
+              >
+                {creatingGroup ? <ButtonLoader /> : <Plus size={15} />}
+                {creatingGroup ? "Creating..." : "Create"}
+              </button>
+            </div>
           </div>
 
           <button
@@ -286,17 +298,6 @@ export default function GroupsAdmin() {
             </div>
           )}
 
-          <div className="admin-submit-row">
-            <button
-              type="button"
-              className="modal-btn-primary"
-              onClick={handleCreateGroup}
-              disabled={creatingGroup}
-            >
-              {creatingGroup ? <ButtonLoader /> : <Plus size={15} />}
-              {creatingGroup ? "Creating..." : "Create group"}
-            </button>
-          </div>
         </div>
       </div>
 
@@ -304,7 +305,7 @@ export default function GroupsAdmin() {
       <div className="profile-section">
         <h2>Create a new permission</h2>
         <div className="admin-form-card">
-          <div className="admin-form-row">
+          <div className="admin-perm-inline">
             <div className="admin-field">
               <label className="admin-field-label" htmlFor="perm-codename">
                 Codename
@@ -331,42 +332,40 @@ export default function GroupsAdmin() {
                 className="admin-input"
               />
             </div>
-          </div>
-          <div className="admin-field">
-            <label className="admin-field-label" htmlFor="perm-name">
-              Display name
-            </label>
-            <input
-              id="perm-name"
-              type="text"
-              placeholder="e.g. Can view reports"
-              value={newPerm.name}
-              onChange={(e) => setNewPerm({ ...newPerm, name: e.target.value })}
-              className="admin-input"
-            />
-          </div>
-          <div className="admin-field">
-            <label className="admin-field-label" htmlFor="perm-description">
-              Description
-            </label>
-            <input
-              id="perm-description"
-              type="text"
-              placeholder="Optional"
-              value={newPerm.description}
-              onChange={(e) => setNewPerm({ ...newPerm, description: e.target.value })}
-              className="admin-input"
-            />
-          </div>
-          <div className="admin-submit-row">
+            <div className="admin-field">
+              <label className="admin-field-label" htmlFor="perm-name">
+                Display name
+              </label>
+              <input
+                id="perm-name"
+                type="text"
+                placeholder="e.g. Can view reports"
+                value={newPerm.name}
+                onChange={(e) => setNewPerm({ ...newPerm, name: e.target.value })}
+                className="admin-input"
+              />
+            </div>
+            <div className="admin-field">
+              <label className="admin-field-label" htmlFor="perm-description">
+                Description
+              </label>
+              <input
+                id="perm-description"
+                type="text"
+                placeholder="Optional"
+                value={newPerm.description}
+                onChange={(e) => setNewPerm({ ...newPerm, description: e.target.value })}
+                className="admin-input"
+              />
+            </div>
             <button
               type="button"
-              className="modal-btn-primary"
+              className="modal-btn-primary admin-create-btn"
               onClick={handleCreatePermission}
               disabled={creatingPerm}
             >
               {creatingPerm ? <ButtonLoader /> : <KeyRound size={15} />}
-              {creatingPerm ? "Creating..." : "Create permission"}
+              {creatingPerm ? "Creating..." : "Create"}
             </button>
           </div>
         </div>

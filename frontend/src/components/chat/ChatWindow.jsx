@@ -112,7 +112,9 @@ export default function ChatWindow({
   if (!conversation) {
     return (
       <div className="chat-window chat-placeholder">
-        <MessageCircle size={52} />
+        <div className="chat-placeholder-icon">
+          <MessageCircle size={34} strokeWidth={1.6} />
+        </div>
         <h2>Pick a conversation</h2>
         <p>Choose a chat on the left, or find someone in the People tab.</p>
       </div>
@@ -164,9 +166,18 @@ export default function ChatWindow({
         <div>
           <div className="chat-window-name">{conversation.other_user.username}</div>
           <div className={`chat-window-sub ${typing ? "chat-typing" : ""}`}>
-            {typing
-              ? `${conversation.other_user.username} is typing...`
-              : "Messages disappear after 24 hours"}
+            {typing ? (
+              <>
+                {conversation.other_user.username} is typing
+                <span className="chat-typing-dots" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              </>
+            ) : (
+              "Messages disappear after 24 hours"
+            )}
           </div>
         </div>
       </div>
@@ -200,6 +211,11 @@ export default function ChatWindow({
             const mine = m.sender_id === myId;
             const newDay = !prev || dayLabel(prev.sent_at) !== dayLabel(m.sent_at);
             const groupStart = !prev || newDay || prev.sender_id !== m.sender_id;
+            const next = visible[i + 1];
+            const groupEnd =
+              !next ||
+              dayLabel(next.sent_at) !== dayLabel(m.sent_at) ||
+              next.sender_id !== m.sender_id;
 
             let receipt = "sent";
             if (m.failed) receipt = "failed";
@@ -227,11 +243,13 @@ export default function ChatWindow({
                 <div
                   className={`chat-row ${mine ? "chat-row-mine" : ""} ${
                     groupStart ? "chat-row-start" : ""
-                  }`}
+                  } ${groupEnd ? "chat-row-end" : ""}`}
                 >
                   <div
                     className={`chat-bubble ${
                       mine ? "chat-bubble-mine" : "chat-bubble-theirs"
+                    } ${groupStart ? "chat-bubble-start" : ""} ${
+                      groupEnd ? "chat-bubble-end" : ""
                     }`}
                     title={`Disappears ${new Date(m.expires_at).toLocaleString()}`}
                   >
