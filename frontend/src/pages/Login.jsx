@@ -163,7 +163,7 @@ export default function Login() {
         </div>
 
         <p className="auth-footer">
-          Don't have an account?
+          Don't have an account?{" "}
           <Link to="/signup">Sign up</Link>
         </p>
       </form>

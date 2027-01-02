@@ -147,21 +147,23 @@ export default function VisibilitySettings() {
       <div className="visibility-header">
         <div className="visibility-header-left">
           <div className="visibility-title-row">
-            <h1>Chat Visibility & Discovery</h1>
+            <div className="title-with-info">
+              <h1>Chat Visibility & Discovery</h1>
+              <InfoTip
+                title="How visibility and privacy work"
+                text="Visibility controls who can find you and who can chat with you. Instant changes: the People tab updates at once."
+                sections={[
+                  ["Everyone (Public):", "You appear in the global directory. Other Everyone members can find you and chat with you. Regional members need a shared region."],
+                  ["Selected Regions Only:", "Only members who share at least one region with you can find you. Matching works both ways."],
+                  ["Nobody (Invisible):", "You are hidden and cannot send or receive messages until you pick Everyone or Selected Regions again."],
+                  ["Sending rule:", "You and the other person must match. If you choose Invisible or your regions do not match, sending stops until the settings match again. You can still read old messages."],
+                ]}
+              />
+            </div>
             <span className={`visibility-status-pill ${currentModeInfo.badgeClass}`}>
               <CurrentIcon size={14} />
               <span>{currentModeInfo.label}</span>
             </span>
-            <InfoTip
-              title="How visibility and privacy work"
-              text="Visibility controls who can find you and who can chat with you. Instant changes: the People tab updates at once."
-              sections={[
-                ["Everyone (Public):", "You appear in the global directory. Other Everyone members can find you and chat with you. Regional members need a shared region."],
-                ["Selected Regions Only:", "Only members who share at least one region with you can find you. Matching works both ways."],
-                ["Nobody (Invisible):", "You are hidden and cannot send or receive messages until you pick Everyone or Selected Regions again."],
-                ["Sending rule:", "You and the other person must match. If you choose Invisible or your regions do not match, sending stops until the settings match again. You can still read old messages."],
-              ]}
-            />
           </div>
           <p className="visibility-subtitle">
             Control your presence across the organization. Determine who can discover your profile,

@@ -2,7 +2,7 @@
    INFO BUTTON, HOVER PREVIEW AND FULL INFO CARD
    ========================================================================== */
 
-/* Puts a heading and its info button on one line. */
+/* One shared heading + info button row for every page. */
 .title-with-info {
   display: flex;
   align-items: center;
@@ -10,9 +10,29 @@
   min-width: 0;
 }
 
-/* Sign in / sign up cards centre their heading. */
-.auth-title-row {
+/* A heading inside this row must not have its own bottom margin. That margin
+   pushes the info button off the text centre line. The gap goes on the row. */
+.title-with-info > h1,
+.title-with-info > h2,
+.title-with-info > h3,
+.dashboard-hero .title-with-info > h1,
+.auth-page .title-with-info > h1,
+.profile-section .title-with-info > h2 {
+  margin-bottom: 0;
+}
+
+/* Keep the old space below the heading, now on the row itself. */
+.dashboard-hero .title-with-info {
+  margin-bottom: 8px;
+}
+
+.auth-page .auth-title-row {
   justify-content: center;
+  margin-bottom: 6px;
+}
+
+.profile-section > .title-with-info {
+  margin-bottom: 14px;
 }
 
 .info-tip {

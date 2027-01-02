@@ -239,6 +239,26 @@
   text-decoration: none;
 }
 
+/* footer link under the sign in / sign up button */
+.auth-page .auth-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 18px 0 0;
+  font-size: 13px;
+  color: var(--text-muted, #666);
+  text-align: center;
+}
+.auth-page .auth-footer a {
+  color: var(--accent, #4f46e5);
+  font-weight: 600;
+}
+.auth-page .auth-footer a:hover {
+  text-decoration: underline;
+}
+
 /* sign in button */
 .auth-page .auth-btn {
   display: flex;
